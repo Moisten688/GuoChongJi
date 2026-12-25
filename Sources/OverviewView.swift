@@ -2,6 +2,8 @@ import SwiftUI
 
 struct OverviewView: View {
     @ObservedObject var store: ChargeStore
+    @State private var showRenameAlert = false
+    @State private var renameDraft = ""
 
     var body: some View {
         NavigationStack {
@@ -17,9 +19,17 @@ struct OverviewView: View {
                 .padding(.vertical, 12)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("⚡ 果充记")
+            .navigationTitle("⚡ \(store.displayDeviceName)")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        renameDraft = store.displayDeviceName
+                        showRenameAlert = true
+                    } label: {
+                        Image(systemName: "pencil.circle")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
                     Button {
                         store.selectedTab = 3
                     } label: {
@@ -32,6 +42,18 @@ struct OverviewView: View {
                             .clipShape(Capsule())
                     }
                 }
+            }
+            .alert("修改显示名称", isPresented: $showRenameAlert) {
+                TextField("输入你的手机名称", text: $renameDraft)
+                Button("保存") {
+                    store.setCustomDeviceName(renameDraft)
+                }
+                Button("恢复自动识别", role: .destructive) {
+                    store.setCustomDeviceName(nil)
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("在快捷指令里加上「设备名称」参数后，以后每次你在手机设置里改名，插线时会自动同步更新。")
             }
         }
     }

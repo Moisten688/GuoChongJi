@@ -92,9 +92,8 @@ struct BatteryHealthView: View {
                             .font(.subheadline.weight(.bold))
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("1. 打开「设置 → 隐私与安全性 → 分析与改进 → 分析数据」")
-                            Text("2. 点最新一条 Analytics-2026-...ips.ca.synced → 右上角分享「存储到文件」")
-                            Text("3. 点下方「导入分析日志」选中该文件，本地秒读真实电压、温度、循环与容量")
+                            Text("✨ 最快方式（推荐）：打开「设置 → 隐私与安全性 → 分析与改进 → 分析数据」，点最新不带 session 的 Analytics-2026-...ips.ca.synced → 右上角分享 → 直接点本 App 图标，一秒自动解析！")
+                            Text("或者先「存储到文件」，再点下方「📂 导入分析日志」手动选择文件。")
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -317,7 +316,8 @@ struct BatteryHealthView: View {
                     let granted = url.startAccessingSecurityScopedResource()
                     defer { if granted { url.stopAccessingSecurityScopedResource() } }
                     do {
-                        let text = try String(contentsOf: url, encoding: .utf8)
+                        let data = try Data(contentsOf: url)
+                        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
                         let rep = try AnalyticsParser.parse(text)
                         store.applyHardwareReport(rep)
                         syncProfileFields()

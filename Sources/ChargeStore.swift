@@ -10,6 +10,7 @@ final class ChargeStore: ObservableObject {
     @Published var liveBatteryState: UIDevice.BatteryState = .unknown
     @Published var liveThermalState: ProcessInfo.ThermalState = .nominal
     @Published var liveLowPowerMode: Bool = false
+    @Published var liveSystemDeviceName: String = UIDevice.current.name
     @Published var now: Date = Date()
     @Published var selectedTab: Int = 0
     @Published var toastMessage: String? = nil
@@ -100,6 +101,7 @@ final class ChargeStore: ObservableObject {
         liveBatteryState = UIDevice.current.batteryState
         liveThermalState = ProcessInfo.processInfo.thermalState
         liveLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        liveSystemDeviceName = UIDevice.current.name
 
         if var active = state.activeSession {
             if liveThermalState.rawValue > active.peakThermalRaw {
@@ -142,13 +144,62 @@ final class ChargeStore: ObservableObject {
         return max(0, min(100, Int(round(raw * 100))))
     }
 
-    // MARK: - URL Scheme 入口 (guochongji://connect & guochongji://disconnect)
+    var displayDeviceName: String {
+        let sys = liveSystemDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let genericNames: Set<String> = ["", "iphone", "ipad", "ipod touch"]
+        if !genericNames.contains(sys.lowercased()) {
+            return sys
+        }
+        if let saved = state.deviceName?.trimmingCharacters(in: .whitespacesAndNewlines), !saved.isEmpty {
+            return saved
+        }
+        let detected = IPhoneModelSpec.detectCurrentModel().name
+        if !detected.isEmpty && detected != "自定义机型容量" {
+            return detected
+        }
+        return sys.isEmpty ? "我的 iPhone" : sys
+    }
+
+    func setCustomDeviceName(_ raw: String?) {
+        let cleaned = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let c = cleaned, !c.isEmpty {
+            state.deviceName = c
+            save()
+            showToast("✅ 已更新显示名称：\(c)")
+        } else {
+            state.deviceName = nil
+            save()
+            showToast("已恢复自动识别机型名称")
+        }
+    }
+
+    // MARK: - URL Scheme 与系统分享文件入口
     func handleIncomingURL(_ url: URL) {
+        if url.isFileURL {
+            importAnalyticsFileURL(url)
+            return
+        }
+
         guard url.scheme?.lowercased() == "guochongji" else { return }
         refreshDeviceSensors()
 
         let action = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+
+        if let rawName = comps?.queryItems?.first(where: { $0.name == "name" })?.value {
+            let cleanName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanName.isEmpty && state.deviceName != cleanName {
+                state.deviceName = cleanName
+                save()
+            }
+        }
+
+        if action == "rename" {
+            selectedTab = 0
+            showToast("✅ 已同步手机名称：\(displayDeviceName)")
+            return
+        }
+
         let levelParam = comps?.queryItems?.first(where: { $0.name == "level" })?.value
         let parsedParamLevel = levelParam.flatMap { Int($0.filter(\.isNumber)) }
         let effectiveLevel = currentValidBatteryLevel() ?? parsedParamLevel
@@ -176,6 +227,29 @@ final class ChargeStore: ObservableObject {
             } else {
                 showToast("已记录拔线状态")
             }
+        }
+    }
+
+    private func importAnalyticsFileURL(_ url: URL) {
+        let granted = url.startAccessingSecurityScopedResource()
+        defer {
+            if granted { url.stopAccessingSecurityScopedResource() }
+            if url.path.contains("/Documents/Inbox/") {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+            let rep = try AnalyticsParser.parse(text)
+            applyHardwareReport(rep)
+            selectedTab = 1
+            let cyc = rep.cycleCount.map(String.init) ?? "--"
+            let h = rep.realHealthPct.map { String(format: "%.1f%%", $0) } ?? "--"
+            showToast("✅ 体检成功！循环 \(cyc)次 · 真实健康度 \(h)")
+        } catch {
+            selectedTab = 1
+            showToast("解析失败：请选不带 session 的最新 Analytics 日志")
         }
     }
 
@@ -592,7 +666,8 @@ final class ChargeStore: ObservableObject {
             lines.append("\(startStr),\(endStr),\(s.chargeMode.label),\(mins),\(s.startLevel.map(String.init) ?? ""),\(s.endLevel.map(String.init) ?? ""),\(s.gainPercent.map(String.init) ?? ""),\(mah),\(wh),\(w),\(sp),\(cyc)")
         }
         let csv = lines.joined(separator: "\r\n")
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("果充记_充电记录_\(ChargeFormatters.dayKeyFormatter.string(from: Date())).csv")
+        let prefix = safeFileNamePrefix()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)_充电记录_\(ChargeFormatters.dayKeyFormatter.string(from: Date())).csv")
         try? csv.write(to: url, atomically: true, encoding: .utf8)
         return url
     }
@@ -601,9 +676,17 @@ final class ChargeStore: ObservableObject {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted]
         guard let data = try? enc.encode(state) else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("果充记备份_\(ChargeFormatters.dayKeyFormatter.string(from: Date())).json")
+        let prefix = safeFileNamePrefix()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)_备份_\(ChargeFormatters.dayKeyFormatter.string(from: Date())).json")
         try? data.write(to: url)
         return url
+    }
+
+    private func safeFileNamePrefix() -> String {
+        let invalid = CharacterSet(charactersIn: "/\\:?*\"<>|\n\r")
+        let cleaned = displayDeviceName.components(separatedBy: invalid).joined(separator: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "iPhone" : cleaned
     }
 
     func importJSONBackup(from data: Data) throws -> Int {

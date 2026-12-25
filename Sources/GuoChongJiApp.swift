@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct GuoChongJiApp: App {
     @StateObject private var store = ChargeStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -52,6 +53,11 @@ struct GuoChongJiApp: App {
             }
             .onOpenURL { url in
                 store.handleIncomingURL(url)
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    store.refreshDeviceSensors()
+                }
             }
         }
     }

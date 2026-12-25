@@ -10,12 +10,71 @@ struct AutomationView: View {
 
     private let connectURL = "guochongji://connect"
     private let disconnectURL = "guochongji://disconnect"
+    private let connectWithNamePrefix = "guochongji://connect?name="
+    private let disconnectWithNamePrefix = "guochongji://disconnect?name="
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    // 1. 原生 App 专属超简捷指令配置（只需 1 个动作，绝不跳 Safari！）
+                    // 1. 自动同步手机名称配置（每次系统改名都会自动显示新名称！）
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("📱 自动跟随「你的手机名称」")
+                                .font(.subheadline.weight(.bold))
+                            Spacer()
+                            Text(store.displayDeviceName)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.green)
+                                .lineLimit(1)
+                        }
+
+                        Text("苹果 iOS 16+ 限制 App 直接读取用户自定义手机名，但快捷指令拥有系统级读取权限！只需在充电自动化里加上「设备名称」，以后每次你在 设置→关于本机→名称 改名，插线时首页标题就会自动同步成最新名称：")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("1. 添加动作「获取设备详细信息」→ 选「设备名称」")
+                            Text("2. 添加动作「URL 编码」→ 自动编码上面的「设备名称」")
+                            Text("3. 添加动作「URL」→ 填入下方链接前缀，再在末尾插入「URL 编码的文本」")
+                            Text("4. 添加动作「打开 URL」→ 打开上一步的 URL")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                        HStack(spacing: 8) {
+                            Button {
+                                UIPasteboard.general.string = connectWithNamePrefix
+                                store.showToast("已复制插线前缀：\(connectWithNamePrefix)")
+                            } label: {
+                                Text("📋 复制插线带名称前缀")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 36)
+                                    .background(Color.blue)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+
+                            Button {
+                                UIPasteboard.general.string = disconnectWithNamePrefix
+                                store.showToast("已复制拔线前缀：\(disconnectWithNamePrefix)")
+                            } label: {
+                                Text("📋 复制拔线带名称前缀")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 36)
+                                    .background(Color(.tertiarySystemFill))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .background(Color(.secondarySystemGroupedBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                    // 2. 原生 App 专属极简快捷指令配置（只需 1 个动作，绝不跳 Safari！）
                     VStack(alignment: .leading, spacing: 12) {
                         Text("⚡ 一插线直接弹出原生 App（绝不跳 Safari！）")
                             .font(.subheadline.weight(.bold))
