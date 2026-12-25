@@ -1,0 +1,58 @@
+import SwiftUI
+
+@main
+struct GuoChongJiApp: App {
+    @StateObject private var store = ChargeStore()
+
+    var body: some Scene {
+        WindowGroup {
+            ZStack(alignment: .top) {
+                TabView(selection: $store.selectedTab) {
+                    OverviewView(store: store)
+                        .tabItem {
+                            Label("概览", systemImage: "bolt.fill")
+                        }
+                        .tag(0)
+
+                    BatteryHealthView(store: store)
+                        .tabItem {
+                            Label("电池体检", systemImage: "battery.100.bolt")
+                        }
+                        .tag(1)
+
+                    StatsView(store: store)
+                        .tabItem {
+                            Label("统计日历", systemImage: "chart.bar.fill")
+                        }
+                        .tag(2)
+
+                    AutomationView(store: store)
+                        .tabItem {
+                            Label("自动弹出", systemImage: "gearshape.fill")
+                        }
+                        .tag(3)
+                }
+                .tint(Color(red: 0.086, green: 0.639, blue: 0.290))
+
+                if let msg = store.toastMessage {
+                    Text(msg)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(
+                            Capsule()
+                                .fill(Color.black.opacity(0.88))
+                                .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                        )
+                        .padding(.top, 10)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(99)
+                }
+            }
+            .onOpenURL { url in
+                store.handleIncomingURL(url)
+            }
+        }
+    }
+}
