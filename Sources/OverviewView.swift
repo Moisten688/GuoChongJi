@@ -216,22 +216,21 @@ struct OverviewView: View {
 
     private var drainQuickStrip: some View {
         let todayDrain = store.todayDrainSummary
-        let todayKey = ChargeFormatters.dayKeyFormatter.string(from: Date())
-        let topApp = store.appUsageRecord(for: todayKey)?.items.first
+        let diag = store.drainDiagnostics()
         let rateText = todayDrain.avgDrainRatePerHour.map { String(format: "%.1f%%/时", $0) } ?? "--"
         let fullText = todayDrain.estFullHours.map { String(format: "%.1fh", $0) } ?? "--"
-        let topAppText = topApp.map { "\($0.appName) \($0.percent)%" } ?? "点此导截图"
+        let nightText = diag.overnight.latestRatePerHour.map { String(format: "%.1f%%/时", $0) } ?? "待过夜"
 
         return Button {
             store.selectedTab = 1
         } label: {
             VStack(spacing: 10) {
                 HStack {
-                    Text("📉 今日掉电与应用耗电速览")
+                    Text("📉 今日掉电与续航速览")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.primary)
                     Spacer()
-                    Text("查看曲线与排行 ›")
+                    Text("查看掉电曲线 ›")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.blue)
                 }
@@ -240,7 +239,7 @@ struct OverviewView: View {
                     miniStatCol(val: "-\(todayDrain.totalDropPct)%", title: "今日掉电", color: .blue)
                     miniStatCol(val: rateText, title: "掉电速率", color: .orange)
                     miniStatCol(val: fullText, title: "预估满电", color: .green)
-                    miniStatCol(val: topAppText, title: "耗电最多App", color: .primary)
+                    miniStatCol(val: nightText, title: "夜间待机", color: .indigo)
                 }
             }
             .padding(14)

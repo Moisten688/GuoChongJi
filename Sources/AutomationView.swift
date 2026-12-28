@@ -166,7 +166,15 @@ struct AutomationView: View {
 
                         if let csvURL = store.makeCSVExportURL() {
                             ShareLink(item: csvURL) {
-                                actionRowLabel("📊 导出详细 CSV / Excel（含 mAh/功率）")
+                                actionRowLabel("📊 导出充电记录 CSV / Excel（含 mAh/功率）")
+                            }
+                        }
+
+                        Divider()
+
+                        if let drainCsvURL = store.makeDrainCSVExportURL() {
+                            ShareLink(item: drainCsvURL) {
+                                actionRowLabel("📉 导出掉电续航 CSV / Excel（含速率/待机）")
                             }
                         }
 

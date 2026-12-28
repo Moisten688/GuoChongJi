@@ -19,7 +19,6 @@ final class ChargeStore: ObservableObject {
     @Published var now: Date = Date()
     @Published var selectedTab: Int = 0
     @Published var toastMessage: String? = nil
-    @Published var isRunningOCR: Bool = false
 
     private var timerCancellable: AnyCancellable?
     private var notifCancellables: Set<AnyCancellable> = []
@@ -326,15 +325,6 @@ final class ChargeStore: ObservableObject {
             return
         }
 
-        if let img = UIImage(data: data) {
-            selectedTab = 1
-            let todayKey = ChargeFormatters.dayKeyFormatter.string(from: Date())
-            Task {
-                await importBatteryScreenshots([img], for: todayKey)
-            }
-            return
-        }
-
         do {
             let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
             let rep = try AnalyticsParser.parse(text)
@@ -345,7 +335,7 @@ final class ChargeStore: ObservableObject {
             showToast("✅ 体检成功！循环 \(cyc)次 · 真实健康度 \(h)")
         } catch {
             selectedTab = 2
-            showToast("解析失败：分析日志请选不带 session 的最新 Analytics 文件")
+            showToast("解析失败：请选不带 session 的最新 Analytics 日志")
         }
     }
 
@@ -755,17 +745,13 @@ final class ChargeStore: ObservableObject {
         )
     }
 
-    // MARK: - 掉电监测、电量采样与每日应用耗电档案
+    // MARK: - 深度掉电监测与续航诊断
     var dischargeList: [DischargeSession] {
         state.dischargeSessions ?? []
     }
 
     var sampleList: [BatterySample] {
         state.batterySamples ?? []
-    }
-
-    var appUsageList: [DailyAppUsageRecord] {
-        state.appUsageRecords ?? []
     }
 
     func recordBatterySample(source: String, force: Bool = false, levelOverride: Int? = nil, isChargingOverride: Bool? = nil) {
@@ -879,6 +865,7 @@ final class ChargeStore: ObservableObject {
         let mah = Int(round(Double(drop) / 100.0 * Double(cap)))
         let wh = round((Double(mah) / 1000.0 * v) * 100.0) / 100.0
 
+        let baselineRate = weekDrainSummary.avgDrainRatePerHour
         var rate: Double? = nil
         var isHist = false
         if drop > 0 && elapsed >= 600 {
@@ -887,17 +874,30 @@ final class ChargeStore: ObservableObject {
                 rate = round((Double(drop) / hrs) * 10.0) / 10.0
             }
         }
-        if rate == nil, let histRate = weekDrainSummary.avgDrainRatePerHour, histRate > 0.2 {
+        if rate == nil, let histRate = baselineRate, histRate > 0.2 {
             rate = histRate
             isHist = true
         }
 
+        var vsBaseline: Int? = nil
+        if !isHist, let curR = rate, let baseR = baselineRate, baseR > 0.3 {
+            vsBaseline = Int(round((curR - baseR) / baseR * 100.0))
+        }
+
+        var eta20H: Double? = nil
+        var eta20Txt: String? = nil
         var remHrs: Double? = nil
         var emptyText: String? = nil
         if let r = rate, r > 0.2, curLvl > 0 {
-            let hrs = Double(curLvl) / r
-            remHrs = round(hrs * 10.0) / 10.0
-            emptyText = ChargeFormatters.hhmmFormatter.string(from: now.addingTimeInterval(hrs * 3600))
+            let hrs0 = Double(curLvl) / r
+            remHrs = round(hrs0 * 10.0) / 10.0
+            emptyText = ChargeFormatters.hhmmFormatter.string(from: now.addingTimeInterval(hrs0 * 3600))
+
+            if curLvl > 20 {
+                let hrs20 = Double(curLvl - 20) / r
+                eta20H = round(hrs20 * 10.0) / 10.0
+                eta20Txt = ChargeFormatters.hhmmFormatter.string(from: now.addingTimeInterval(hrs20 * 3600))
+            }
         }
 
         return LiveDrainStatus(
@@ -910,8 +910,12 @@ final class ChargeStore: ObservableObject {
             drainedWh: wh,
             drainRatePerHour: rate,
             isHistoricalRateEstimate: isHist,
+            rateVsBaselinePct: vsBaseline,
+            eta20Hours: eta20H,
+            eta20TimeText: eta20Txt,
             estRemainingHours: remHrs,
-            estEmptyTimeText: emptyText
+            estEmptyTimeText: emptyText,
+            isWarmOrHot: liveThermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         )
     }
 
@@ -964,10 +968,11 @@ final class ChargeStore: ObservableObject {
         guard let start = cal.date(byAdding: .day, value: -(days - 1), to: todayStart) else { return [] }
         let cap = effectiveCapacityMah
 
-        var dict: [String: Int] = [:]
+        var dict: [String: (drop: Int, sec: TimeInterval)] = [:]
         for d in allDischargesIncludingActive() where d.endTime >= start {
             let k = ChargeFormatters.dayKeyFormatter.string(from: d.endTime)
-            dict[k, default: 0] += d.dropPercent
+            let cur = dict[k] ?? (0, 0)
+            dict[k] = (cur.drop + d.dropPercent, cur.sec + d.durationSec)
         }
 
         let shortFmt = DateFormatter()
@@ -977,9 +982,12 @@ final class ChargeStore: ObservableObject {
         for offset in 0..<days {
             guard let dt = cal.date(byAdding: .day, value: offset, to: start) else { continue }
             let key = ChargeFormatters.dayKeyFormatter.string(from: dt)
-            let drop = dict[key] ?? 0
-            let mah = Int(round(Double(drop) / 100.0 * Double(cap)))
-            out.append(DailyDrainStat(dateKey: key, shortLabel: shortFmt.string(from: dt), dropPercent: drop, drainedMah: mah))
+            let val = dict[key] ?? (0, 0)
+            let mah = Int(round(Double(val.drop) / 100.0 * Double(cap)))
+            let rate: Double? = (val.drop > 0 && val.sec >= 600)
+                ? round((Double(val.drop) / (val.sec / 3600.0)) * 10.0) / 10.0
+                : nil
+            out.append(DailyDrainStat(dateKey: key, shortLabel: shortFmt.string(from: dt), dropPercent: val.drop, drainedMah: mah, avgRatePerHour: rate))
         }
         return out
     }
@@ -1004,129 +1012,225 @@ final class ChargeStore: ObservableObject {
         return list
     }
 
-    // MARK: - 每日应用耗电档案（OCR 截图识别 + 手动维护）
-    func appUsageRecord(for dateKey: String) -> DailyAppUsageRecord? {
-        (state.appUsageRecords ?? []).first { $0.dateKey == dateKey }
-    }
-
-    func mergeAppUsageItems(_ newItems: [AppBatteryItem], for dateKey: String, replace: Bool = false) {
-        var records = state.appUsageRecords ?? []
-        var mergedMap: [String: AppBatteryItem] = [:]
-
-        if !replace, let existing = records.first(where: { $0.dateKey == dateKey }) {
-            for item in existing.items {
-                mergedMap[item.appName.lowercased().replacingOccurrences(of: " ", with: "")] = item
-            }
-        }
-
-        for item in newItems {
-            let key = item.appName.lowercased().replacingOccurrences(of: " ", with: "")
-            mergedMap[key] = item
-        }
-
-        let sorted = mergedMap.values.sorted { a, b in
-            if a.percent != b.percent { return a.percent > b.percent }
-            return (a.screenMinutes ?? 0) > (b.screenMinutes ?? 0)
-        }
-
-        let rec = DailyAppUsageRecord(dateKey: dateKey, updatedAt: Date(), items: sorted, note: nil)
-        if let idx = records.firstIndex(where: { $0.dateKey == dateKey }) {
-            records[idx] = rec
-        } else {
-            records.insert(rec, at: 0)
-        }
-        records.sort { $0.dateKey > $1.dateKey }
-        if records.count > 90 {
-            records = Array(records.prefix(90))
-        }
-        state.appUsageRecords = records
-        save()
-    }
-
-    func addOrUpdateAppUsageItem(dateKey: String, appName: String, percent: Int, screenMinutes: Int?, backgroundMinutes: Int?) {
-        let clean = appName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, percent > 0 else { return }
-        let item = AppBatteryItem(
-            appName: clean,
-            percent: min(100, max(1, percent)),
-            screenMinutes: screenMinutes,
-            backgroundMinutes: backgroundMinutes
-        )
-        mergeAppUsageItems([item], for: dateKey, replace: false)
-        showToast("✅ 已记录「\(clean)」\(item.percent)%")
-    }
-
-    func deleteAppUsageItem(dateKey: String, itemId: String) {
-        var records = state.appUsageRecords ?? []
-        guard let idx = records.firstIndex(where: { $0.dateKey == dateKey }) else { return }
-        records[idx].items.removeAll { $0.id == itemId }
-        records[idx].updatedAt = Date()
-        if records[idx].items.isEmpty {
-            records.remove(at: idx)
-        }
-        state.appUsageRecords = records
-        save()
-    }
-
-    func clearAppUsage(for dateKey: String) {
-        var records = state.appUsageRecords ?? []
-        records.removeAll { $0.dateKey == dateKey }
-        state.appUsageRecords = records
-        save()
-        showToast("已清空 \(dateKey) 应用耗电记录")
-    }
-
-    func aggregatedAppUsage(days: Int) -> [AggregatedAppUsage] {
+    func drainDiagnostics() -> DrainDiagnostics {
+        let all = allDischargesIncludingActive()
         let cal = Calendar.current
-        let todayStart = cal.startOfDay(for: Date())
-        let cutoff = cal.date(byAdding: .day, value: -(days - 1), to: todayStart) ?? todayStart
-        let cutoffKey = ChargeFormatters.dayKeyFormatter.string(from: cutoff)
 
-        let matched = (state.appUsageRecords ?? []).filter { $0.dateKey >= cutoffKey }
-        guard !matched.isEmpty else { return [] }
+        // 1. 7 天日均掉电
+        let stats7 = dailyDrainStats(days: 7)
+        let activeDays = stats7.filter { $0.dropPercent > 0 }
+        let avgDailyDrop = activeDays.isEmpty ? 0 : round((Double(activeDays.reduce(0) { $0 + $1.dropPercent }) / Double(activeDays.count)) * 10.0) / 10.0
+        let avgDailyEquiv = round((avgDailyDrop / 100.0) * 100.0) / 100.0
 
-        var bucket: [String: (displayName: String, pctSum: Double, screenSum: Int, bgSum: Int, days: Int)] = [:]
-        for rec in matched {
-            for item in rec.items {
-                let key = item.appName.lowercased().replacingOccurrences(of: " ", with: "")
-                var cur = bucket[key] ?? (item.appName, 0, 0, 0, 0)
-                cur.pctSum += Double(item.percent)
-                cur.screenSum += item.screenMinutes ?? 0
-                cur.bgSum += item.backgroundMinutes ?? 0
-                cur.days += 1
-                bucket[key] = cur
+        // 2. 单次最长续航、高耗电与发热掉电统计
+        let longestSec = all.map(\.durationSec).max() ?? 0
+        let fastCnt = all.filter { ($0.drainPctPerHour ?? 0) > 12.0 }.count
+        let hotCnt = all.filter { ($0.peakThermalRaw ?? 0) >= ProcessInfo.ThermalState.serious.rawValue }.count
+
+        // 3. 从近 48 小时相邻非充电采样点中找出：掉电最快时段、最省电时段、以及高/中/低电量区掉电速率
+        let recent48 = batterySamplesInLast(hours: 48)
+        var fastest: DrainSegmentPeak? = nil
+        var slowest: DrainSegmentPeak? = nil
+
+        var highDrop = 0.0, highHrs = 0.0
+        var midDrop = 0.0, midHrs = 0.0
+        var lowDrop = 0.0, lowHrs = 0.0
+
+        var nightSamples: [(date: Date, drop: Int, durSec: TimeInterval, rate: Double)] = []
+
+        if recent48.count >= 2 {
+            for i in 0..<(recent48.count - 1) {
+                let a = recent48[i]
+                let b = recent48[i + 1]
+                guard !a.isCharging && !b.isCharging else { continue }
+                let dt = b.timestamp.timeIntervalSince(a.timestamp)
+                let drop = a.level - b.level
+                guard dt >= 1200, dt <= 16 * 3600, drop >= 0 else { continue } // >= 20 分钟有效放电段
+                let hrs = dt / 3600.0
+                let rate = round((Double(drop) / hrs) * 10.0) / 10.0
+
+                let seg = DrainSegmentPeak(
+                    startTime: a.timestamp,
+                    endTime: b.timestamp,
+                    startLevel: a.level,
+                    endLevel: b.level,
+                    dropPercent: drop,
+                    ratePerHour: rate
+                )
+                if drop >= 2 {
+                    if fastest == nil || rate > fastest!.ratePerHour {
+                        fastest = seg
+                    }
+                }
+                if dt >= 3600 {
+                    if slowest == nil || rate < slowest!.ratePerHour {
+                        slowest = seg
+                    }
+                }
+
+                // 区间归类（按中位电量划分）
+                let midLevel = (a.level + b.level) / 2
+                if midLevel >= 80 {
+                    highDrop += Double(drop)
+                    highHrs += hrs
+                } else if midLevel >= 20 {
+                    midDrop += Double(drop)
+                    midHrs += hrs
+                } else {
+                    lowDrop += Double(drop)
+                    lowHrs += hrs
+                }
+
+                // 夜间待机采样段检测 (22:00~02:00 -> 05:00~11:00, >=4h)
+                let sh = cal.component(.hour, from: a.timestamp)
+                let eh = cal.component(.hour, from: b.timestamp)
+                if dt >= 4 * 3600 && (sh >= 22 || sh <= 2) && (eh >= 5 && eh <= 11) {
+                    nightSamples.append((b.timestamp, drop, dt, rate))
+                }
             }
         }
 
-        let totalSum = max(1.0, bucket.values.reduce(0.0) { $0 + $1.pctSum })
-        return bucket.values.map { v in
-            AggregatedAppUsage(
-                appName: v.displayName,
-                avgPercent: round((v.pctSum / Double(matched.count)) * 10.0) / 10.0,
-                totalWeightedShare: round((v.pctSum / totalSum * 100.0) * 10.0) / 10.0,
-                totalScreenMinutes: v.screenSum,
-                totalBackgroundMinutes: v.bgSum,
-                daysCount: v.days
-            )
-        }.sorted { $0.totalWeightedShare > $1.totalWeightedShare }
-    }
-
-    func importBatteryScreenshots(_ images: [UIImage], for dateKey: String) async {
-        guard !images.isEmpty else { return }
-        isRunningOCR = true
-        defer { isRunningOCR = false }
-
-        do {
-            let items = try await BatteryScreenshotOCR.parse(images: images)
-            mergeAppUsageItems(items, for: dateKey, replace: false)
-            let top = items.prefix(2).map { "\($0.appName) \($0.percent)%" }.joined(separator: "、")
-            showToast("✅ 已识别 \(items.count) 个应用耗电（\(top)...）")
-        } catch {
-            showToast("识别失败：\(error.localizedDescription)")
+        // 结合全部历史采样做电量区间统计（超过 48 小时的历史采样也纳入）
+        let allSamples = (state.batterySamples ?? []).sorted { $0.timestamp < $1.timestamp }
+        if allSamples.count > recent48.count {
+            highDrop = 0; highHrs = 0; midDrop = 0; midHrs = 0; lowDrop = 0; lowHrs = 0
+            for i in 0..<(allSamples.count - 1) {
+                let a = allSamples[i]
+                let b = allSamples[i + 1]
+                guard !a.isCharging && !b.isCharging else { continue }
+                let dt = b.timestamp.timeIntervalSince(a.timestamp)
+                let drop = a.level - b.level
+                guard dt >= 1200, dt <= 16 * 3600, drop >= 0 else { continue }
+                let hrs = dt / 3600.0
+                let midLevel = (a.level + b.level) / 2
+                if midLevel >= 80 { highDrop += Double(drop); highHrs += hrs }
+                else if midLevel >= 20 { midDrop += Double(drop); midHrs += hrs }
+                else { lowDrop += Double(drop); lowHrs += hrs }
+            }
         }
+
+        var bands: [BatteryBandDrainStat] = []
+        if highHrs >= 0.3 {
+            bands.append(BatteryBandDrainStat(id: "high", label: "高电区", rangeText: "100%–80%", ratePerHour: round((highDrop / highHrs) * 10.0) / 10.0, sampleMinutes: Int(round(highHrs * 60))))
+        }
+        if midHrs >= 0.3 {
+            bands.append(BatteryBandDrainStat(id: "mid", label: "中电区", rangeText: "80%–20%", ratePerHour: round((midDrop / midHrs) * 10.0) / 10.0, sampleMinutes: Int(round(midHrs * 60))))
+        }
+        if lowHrs >= 0.3 {
+            bands.append(BatteryBandDrainStat(id: "low", label: "低电区", rangeText: "20% 以下", ratePerHour: round((lowDrop / lowHrs) * 10.0) / 10.0, sampleMinutes: Int(round(lowHrs * 60))))
+        }
+
+        // 4. 夜间待机掉电汇总（结合夜间 DischargeSession 与夜间采样段）
+        var nightEntries: [(date: Date, drop: Int, durSec: TimeInterval, rate: Double)] = []
+        for d in all where d.isOvernightIdle {
+            let r = round((Double(d.dropPercent) / max(0.5, d.durationSec / 3600.0)) * 10.0) / 10.0
+            nightEntries.append((d.endTime, d.dropPercent, d.durationSec, r))
+        }
+        for ns in nightSamples {
+            let dup = nightEntries.contains { abs($0.date.timeIntervalSince(ns.date)) < 3600 }
+            if !dup { nightEntries.append(ns) }
+        }
+        nightEntries.sort { $0.date > $1.date }
+
+        let overnight: OvernightDrainReport = {
+            guard let latest = nightEntries.first else {
+                return OvernightDrainReport(
+                    latestDateText: nil,
+                    latestDropPct: nil,
+                    latestDurationSec: nil,
+                    latestRatePerHour: nil,
+                    avgRatePerHour: nil,
+                    nightCount: 0,
+                    gradeLabel: "待采集（睡前离电放置一夜自动生成）",
+                    gradeColorName: "gray"
+                )
+            }
+            let avgR = round((nightEntries.reduce(0.0) { $0 + $1.rate } / Double(nightEntries.count)) * 10.0) / 10.0
+            let grade: String
+            let col: String
+            if latest.rate <= 0.8 {
+                grade = "极佳 · 几乎无偷跑"
+                col = "green"
+            } else if latest.rate <= 1.5 {
+                grade = "正常待机范围"
+                col = "blue"
+            } else {
+                grade = "偏高 · 建议排查后台/弱信号"
+                col = "orange"
+            }
+            let fmt = DateFormatter()
+            fmt.dateFormat = "M月d日"
+            return OvernightDrainReport(
+                latestDateText: fmt.string(from: latest.date),
+                latestDropPct: latest.drop,
+                latestDurationSec: latest.durSec,
+                latestRatePerHour: latest.rate,
+                avgRatePerHour: avgR,
+                nightCount: nightEntries.count,
+                gradeLabel: grade,
+                gradeColorName: col
+            )
+        }()
+
+        // 5. 智能诊断建议
+        var tips: [String] = []
+        if let nr = overnight.latestRatePerHour, nr > 1.5 {
+            tips.append("最近夜间待机掉电达 \(String(format: "%.1f", nr))%/时（整晚 -\(overnight.latestDropPct ?? 0)%），建议睡前开启低电量模式或关闭不常用 App 的「后台 App 刷新」。")
+        } else if let nr = overnight.latestRatePerHour, nr <= 0.8 {
+            tips.append("夜间待机控制非常优秀（仅 \(String(format: "%.1f", nr))%/时），系统没有明显后台偷跑电现象。")
+        }
+        if hotCnt > 0 {
+            tips.append("有 \(hotCnt) 段使用期间出现机身偏热/过热，高温会显著加快掉电并加速电池衰减，建议高负载时适当降低亮度。")
+        }
+        if fastCnt > 0 {
+            tips.append("检测到 \(fastCnt) 段快速掉电（超过 12%/时），通常出现在 5G 弱信号、高亮度户外、视频拍摄或大型游戏场景。")
+        }
+        if let lowB = bands.first(where: { $0.id == "low" }), let midB = bands.first(where: { $0.id == "mid" }), lowB.ratePerHour > midB.ratePerHour * 1.35 {
+            tips.append("20% 以下低电区掉电速度（\(String(format: "%.1f", lowB.ratePerHour))%/时）明显快于中电区，建议尽量在 20% 以上及时补电。")
+        }
+        if tips.isEmpty {
+            tips.append("整体掉电曲线平稳健康！继续保持日常插拔记录，系统会自动为你沉淀更准确的续航预测与夜间待机基线。")
+        }
+
+        return DrainDiagnostics(
+            avgDailyDropPct: avgDailyDrop,
+            avgDailyBatteryEquiv: avgDailyEquiv,
+            longestEnduranceSec: longestSec,
+            fastDrainCount: fastCnt,
+            hotDrainCount: hotCnt,
+            fastestWindow: fastest,
+            slowestWindow: slowest,
+            overnight: overnight,
+            bandStats: bands,
+            tips: tips
+        )
     }
 
     // MARK: - CSV & JSON 导出与恢复
+    func makeDrainCSVExportURL() -> URL? {
+        let cap = effectiveCapacityMah
+        let v = state.batteryProfile.nominalVoltage
+        var lines: [String] = ["\u{FEFF}离电开始时间,结束时间,离电时长(分钟),起始电量(%),结束电量(%),掉电量(%),消耗容量(mAh),消耗能量(Wh),掉电速率(%/小时),预估满电续航(小时),夜间待机,最高发热挡位"]
+        for d in allDischargesIncludingActive() {
+            let startStr = ChargeFormatters.fullTimestampFormatter.string(from: d.startTime)
+            let isAct = state.activeSession == nil && state.activeDischarge?.id == d.id
+            let endStr = isAct ? "离电中" : ChargeFormatters.fullTimestampFormatter.string(from: d.endTime)
+            let mins = String(format: "%.1f", d.durationSec / 60.0)
+            let mah = d.drainedMah(effectiveCapacity: cap)
+            let wh = String(format: "%.2f", d.drainedWh(effectiveCapacity: cap, nominalVoltage: v))
+            let rate = d.drainPctPerHour.map { String(format: "%.1f", $0) } ?? ""
+            let fullH = d.estFullBatteryHours.map { String(format: "%.1f", $0) } ?? ""
+            let night = d.isOvernightIdle ? "是" : "否"
+            let thermal = d.peakThermalRaw.flatMap { ProcessInfo.ThermalState(rawValue: $0) }.map { ChargeFormatters.thermalLabel($0) } ?? ""
+            lines.append("\(startStr),\(endStr),\(mins),\(d.startLevel),\(d.endLevel),\(d.dropPercent),\(mah),\(wh),\(rate),\(fullH),\(night),\(thermal)")
+        }
+        let csv = lines.joined(separator: "\r\n")
+        let prefix = safeFileNamePrefix()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)_掉电续航记录_\(ChargeFormatters.dayKeyFormatter.string(from: Date())).csv")
+        try? csv.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
     func makeCSVExportURL() -> URL? {
         let cap = effectiveCapacityMah
         let v = state.batteryProfile.nominalVoltage

@@ -15,9 +15,9 @@ struct GuoChongJiApp: App {
                         }
                         .tag(0)
 
-                    DrainAndAppsView(store: store)
+                    DrainAnalysisView(store: store)
                         .tabItem {
-                            Label("掉电应用", systemImage: "chart.xyaxis.line")
+                            Label("掉电分析", systemImage: "chart.xyaxis.line")
                         }
                         .tag(1)
 

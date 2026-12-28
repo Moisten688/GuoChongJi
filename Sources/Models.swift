@@ -296,8 +296,12 @@ struct LiveDrainStatus {
     let drainedWh: Double
     let drainRatePerHour: Double?
     let isHistoricalRateEstimate: Bool
+    let rateVsBaselinePct: Int?
+    let eta20Hours: Double?
+    let eta20TimeText: String?
     let estRemainingHours: Double?
     let estEmptyTimeText: String?
+    let isWarmOrHot: Bool
 }
 
 struct DrainSummary {
@@ -316,32 +320,48 @@ struct DailyDrainStat: Identifiable {
     let shortLabel: String
     var dropPercent: Int
     var drainedMah: Int
+    var avgRatePerHour: Double?
 }
 
-struct AppBatteryItem: Codable, Identifiable, Equatable {
-    var id: String = UUID().uuidString
-    var appName: String
-    var percent: Int
-    var screenMinutes: Int?
-    var backgroundMinutes: Int?
+struct DrainSegmentPeak {
+    let startTime: Date
+    let endTime: Date
+    let startLevel: Int
+    let endLevel: Int
+    let dropPercent: Int
+    let ratePerHour: Double
 }
 
-struct DailyAppUsageRecord: Codable, Identifiable, Equatable {
-    var id: String { dateKey }
-    var dateKey: String
-    var updatedAt: Date
-    var items: [AppBatteryItem]
-    var note: String?
+struct OvernightDrainReport {
+    let latestDateText: String?
+    let latestDropPct: Int?
+    let latestDurationSec: TimeInterval?
+    let latestRatePerHour: Double?
+    let avgRatePerHour: Double?
+    let nightCount: Int
+    let gradeLabel: String
+    let gradeColorName: String // "green", "blue", "orange", "gray"
 }
 
-struct AggregatedAppUsage: Identifiable {
-    var id: String { appName }
-    let appName: String
-    let avgPercent: Double
-    let totalWeightedShare: Double
-    let totalScreenMinutes: Int
-    let totalBackgroundMinutes: Int
-    let daysCount: Int
+struct BatteryBandDrainStat: Identifiable {
+    let id: String
+    let label: String
+    let rangeText: String
+    let ratePerHour: Double
+    let sampleMinutes: Int
+}
+
+struct DrainDiagnostics {
+    let avgDailyDropPct: Double
+    let avgDailyBatteryEquiv: Double
+    let longestEnduranceSec: TimeInterval
+    let fastDrainCount: Int
+    let hotDrainCount: Int
+    let fastestWindow: DrainSegmentPeak?
+    let slowestWindow: DrainSegmentPeak?
+    let overnight: OvernightDrainReport
+    let bandStats: [BatteryBandDrainStat]
+    let tips: [String]
 }
 
 struct PersistedState: Codable {
@@ -355,7 +375,6 @@ struct PersistedState: Codable {
     var activeDischarge: ActiveDischargeSession? = nil
     var dischargeSessions: [DischargeSession]? = nil
     var batterySamples: [BatterySample]? = nil
-    var appUsageRecords: [DailyAppUsageRecord]? = nil
 }
 
 struct ChargeSummary {

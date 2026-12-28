@@ -37,14 +37,13 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Apple Analytics Battery Log or Battery Screenshot</string>
+			<string>Apple Analytics Battery Log</string>
 			<key>LSHandlerRank</key>
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>public.data</string>
 				<string>public.plain-text</string>
-				<string>public.image</string>
 				<string>public.item</string>
 			</array>
 		</dict>
@@ -59,8 +58,6 @@
 	<array>
 		<string>com.guochongji.app.batterySample</string>
 	</array>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于选择 iPhone「设置 → 电池」截图，在本地离线识别各应用耗电占比。</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
