@@ -60,6 +60,9 @@ struct GuoChongJiApp: App {
             .onOpenURL { url in
                 store.handleIncomingURL(url)
             }
+            .fullScreenCover(isPresented: $store.showFullScreen3D) {
+                FullScreenLiquidChargeView(store: store)
+            }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     store.handleAppBecameActive()

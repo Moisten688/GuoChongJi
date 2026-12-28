@@ -20,6 +20,7 @@ final class ChargeStore: ObservableObject {
     @Published var now: Date = Date()
     @Published var selectedTab: Int = 0
     @Published var toastMessage: String? = nil
+    @Published var showFullScreen3D: Bool = false
 
     private var timerCancellable: AnyCancellable?
     private var notifCancellables: Set<AnyCancellable> = []
@@ -192,6 +193,15 @@ final class ChargeStore: ObservableObject {
         save()
     }
 
+    var isAutoFullScreen3DEnabled: Bool {
+        state.autoFullScreen3DOnCharge ?? false
+    }
+
+    func setAutoFullScreen3D(_ value: Bool) {
+        state.autoFullScreen3DOnCharge = value
+        save()
+    }
+
     private func cancelPendingDisconnect() {
         pendingDisconnectTask?.cancel()
         pendingDisconnectTask = nil
@@ -295,6 +305,9 @@ final class ChargeStore: ObservableObject {
             cancelPendingDisconnect()
             if state.activeSession == nil {
                 let (_, resumed) = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
+                if isAutoFullScreen3DEnabled {
+                    showFullScreen3D = true
+                }
                 if resumed {
                     showToast("⚡ 检测到充电器短暂波动，已自动续接本次充电")
                 } else {
@@ -389,6 +402,9 @@ final class ChargeStore: ObservableObject {
             let mode = modeParam.flatMap { ChargeMode(rawValue: $0) }
             let (_, resumedOrAlready) = startCharge(levelOverride: effectiveLevel, source: "shortcut", mode: mode)
             selectedTab = 0
+            if isAutoFullScreen3DEnabled {
+                showFullScreen3D = true
+            }
             if resumedOrAlready {
                 showToast("⚡ 已自动续接本次充电，持续计时中")
             } else {

@@ -65,87 +65,136 @@ struct OverviewView: View {
         let liveDrain = store.liveDrainStatus()
         let isCharging = active != nil
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(isCharging ? "⚡ 正在充电 · 原生实时监测" : "🔋 离电使用中 · 实时监测掉电")
-                    .font(.footnote.weight(.bold))
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Text(isCharging ? "⚡ 正在充电 · 3D液态监测" : "🔋 离电使用中 · 3D实时监测")
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
                 Spacer()
-                HStack(spacing: 6) {
-                    Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
-                        .font(.caption2.weight(.semibold))
+                Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.white.opacity(0.16))
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+                Button {
+                    store.showFullScreen3D = true
+                } label: {
+                    Text("⛶ 全屏3D")
+                        .font(.caption2.weight(.bold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(.white.opacity(0.2))
+                        .background(isCharging ? Color.green.opacity(0.35) : Color.white.opacity(0.20))
+                        .foregroundStyle(.white)
                         .clipShape(Capsule())
-                    if store.liveLowPowerMode {
-                        Text("低电量")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.yellow.opacity(0.32))
-                            .clipShape(Capsule())
-                    }
                 }
-                .foregroundStyle(.white)
             }
 
-            HStack(alignment: .firstTextBaseline) {
-                Text("\(store.liveBatteryPercent)%")
-                    .font(.system(size: 46, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
+            HStack(alignment: .center, spacing: 14) {
+                // 左侧：3D 立体液态玻璃电池（点击进入全屏沉浸 3D 交互旋转）
+                Button {
+                    store.showFullScreen3D = true
+                } label: {
+                    LiquidBattery3DView(
+                        level: store.liveBatteryPercent,
+                        isCharging: isCharging,
+                        showCenterLabel: true,
+                        interactiveTilt: false
+                    )
+                    .frame(width: 98, height: 156)
+                }
+                .buttonStyle(.plain)
 
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 3) {
+                // 右侧：实时核心指标
+                VStack(alignment: .leading, spacing: 6) {
                     if isCharging {
+                        Text("本次已充电时长")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.70))
                         Text(ChargeFormatters.formatClock(liveEst?.elapsedSec ?? 0))
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .font(.system(size: 27, weight: .heavy, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.white)
+
+                        if let s = active?.startLevel {
+                            Text("起始 \(s)% · 容量 \(store.effectiveCapacityMah)mAh")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.84))
+                        }
+
+                        if let est = liveEst {
+                            let energyParts: [String] = [
+                                est.estMahAdded.map { "+\($0)mAh" },
+                                est.estWhAdded.map { String(format: "%.2fWh", $0) }
+                            ].compactMap { $0 }
+                            if !energyParts.isEmpty {
+                                Text("已充入 \(energyParts.joined(separator: " · "))")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color(red: 0.45, green: 1.0, blue: 0.78))
+                            }
+
+                            let etaParts: [String] = [
+                                est.eta80Text.map { "80% \($0)" },
+                                est.eta100Text.map { "充满 \($0)" }
+                            ].compactMap { $0 }
+                            if !etaParts.isEmpty {
+                                Text("预计 \(etaParts.joined(separator: " · "))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.white.opacity(0.82))
+                            }
+                        }
                     } else if let drain = liveDrain {
+                        Text("本轮离电续航与掉电")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.70))
                         Text("-\(drain.dropPercent)% · \(ChargeFormatters.formatDurationCompact(drain.elapsedSec))")
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .font(.system(size: 22, weight: .heavy, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.white)
-                    } else {
-                        Text("等待插线")
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                    }
-                    if let s = active?.startLevel {
-                        Text("起始 \(s)% · 容量 \(store.effectiveCapacityMah)mAh")
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.84))
-                    } else if let drain = liveDrain {
+
                         let rateStr = drain.drainRatePerHour.map { String(format: "%.1f%%/时", $0) } ?? "采样中"
-                        let remStr = drain.estRemainingHours.map { String(format: " · 约剩%.1fh", $0) } ?? ""
-                        Text("离电起始 \(drain.startLevel)% · \(rateStr)\(remStr)")
+                        Text("起始 \(drain.startLevel)% · 掉电 \(rateStr)")
                             .font(.caption2)
                             .foregroundStyle(.white.opacity(0.84))
+
+                        if let rem = drain.estRemainingHours {
+                            Text("预计还能用约 \(String(format: "%.1f", rem)) 小时")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color(red: 0.56, green: 0.85, blue: 1.0))
+                        } else {
+                            Text("实际容量 \(store.effectiveCapacityMah)mAh")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.78))
+                        }
                     } else {
+                        Text("等待接入充电器")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(.white)
                         Text("实际容量 \(store.effectiveCapacityMah)mAh")
                             .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.84))
+                            .foregroundStyle(.white.opacity(0.80))
+                    }
+
+                    if store.liveLowPowerMode {
+                        Text("🟡 低电量模式已开")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.yellow.opacity(0.26))
+                            .foregroundStyle(.yellow)
+                            .clipShape(Capsule())
+                    } else {
+                        Text("点击左侧3D电池可全屏旋转 ↗")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.55))
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if isCharging, let est = liveEst {
-                let parts: [String] = [
-                    est.estMahAdded.map { "已充入约 +\($0)mAh" },
-                    est.estWhAdded.map { String(format: "%.2fWh", $0) },
-                    est.eta80Text.map { "预计 \($0) 达80%" },
-                    est.eta100Text.map { "\($0) 充满" }
-                ].compactMap { $0 }
-
-                if !parts.isEmpty {
-                    Text(parts.joined(separator: " · "))
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.9))
-                }
-
+            if isCharging {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(ChargeMode.allCases) { mode in
@@ -157,24 +206,19 @@ struct OverviewView: View {
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .background(selected ? Color.white : Color.white.opacity(0.18))
-                                    .foregroundStyle(selected ? Color(red: 0.02, green: 0.59, blue: 0.41) : Color.white)
+                                    .background(selected ? Color(red: 0.20, green: 0.92, blue: 0.64) : Color.white.opacity(0.14))
+                                    .foregroundStyle(selected ? Color(red: 0.02, green: 0.16, blue: 0.14) : Color.white)
                                     .clipShape(Capsule())
                             }
                         }
                     }
                 }
-                .padding(.top, 2)
             } else if let last = store.state.sessions.first {
                 let wText = last.avgWatts(effectiveCapacity: store.effectiveCapacityMah, nominalVoltage: store.state.batteryProfile.nominalVoltage)
                     .map { String(format: " · 约%.1fW", $0) } ?? ""
                 Text("上次：\(ChargeFormatters.formatTimeRange(start: last.startTime, end: last.endTime, isActive: false)) · \(ChargeFormatters.formatDurationCompact(last.durationSec))\(wText)")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.85))
-            } else {
-                Text("配置快捷指令后，插上充电线直接弹出本 App（不跳浏览器）")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.78))
             }
 
             Button {
@@ -187,31 +231,41 @@ struct OverviewView: View {
                     }
                 } else {
                     _ = store.startCharge(source: "manual")
-                    store.showToast("⚡ 已手动开始充电计时")
+                    store.showToast("⚡ 已手动开始充电，3D 液态动画已启动")
                 }
             } label: {
-                Text(isCharging ? "⏹ 结束本次充电" : "⚡ 手动开始计时")
+                Text(isCharging ? "⏹ 结束本次充电" : "⚡ 手动开始计时（体验 3D 充电动画）")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 42)
-                    .background(isCharging ? Color.black.opacity(0.24) : Color.white.opacity(0.22))
+                    .background(isCharging ? Color.white.opacity(0.15) : Color(red: 0.08, green: 0.68, blue: 0.48).opacity(0.85))
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             }
-            .padding(.top, 4)
         }
         .padding(18)
         .background(
             LinearGradient(
                 colors: isCharging
-                    ? [Color(red: 0.02, green: 0.59, blue: 0.41), Color(red: 0.06, green: 0.72, blue: 0.51), Color(red: 0.05, green: 0.65, blue: 0.91)]
-                    : [Color(red: 0.12, green: 0.16, blue: 0.23), Color(red: 0.20, green: 0.25, blue: 0.33), Color(red: 0.06, green: 0.46, blue: 0.43)],
+                    ? [Color(red: 0.03, green: 0.09, blue: 0.14), Color(red: 0.04, green: 0.18, blue: 0.22), Color(red: 0.05, green: 0.24, blue: 0.25)]
+                    : [Color(red: 0.07, green: 0.11, blue: 0.18), Color(red: 0.10, green: 0.16, blue: 0.26), Color(red: 0.06, green: 0.21, blue: 0.30)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.24), (isCharging ? Color.green : Color.blue).opacity(0.25), Color.clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.2
+                )
+        )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: (isCharging ? Color.green : Color.black).opacity(0.18), radius: 14, y: 6)
+        .shadow(color: (isCharging ? Color(red: 0.05, green: 0.65, blue: 0.48) : Color.black).opacity(0.24), radius: 16, y: 7)
     }
 
     private var drainQuickStrip: some View {

@@ -125,6 +125,12 @@ struct AutomationView: View {
                         Text("偏好设置与防抖")
                             .font(.subheadline.weight(.bold))
 
+                        Toggle("插线充电自动进入全屏 3D 液态电池动画", isOn: Binding(
+                            get: { store.isAutoFullScreen3DEnabled },
+                            set: { store.setAutoFullScreen3D($0) }
+                        ))
+                        .font(.footnote)
+
                         Toggle("充电短断连防抖与自动续接（90秒内重连自动合并）", isOn: Binding(
                             get: { store.isAntiFlickerEnabled },
                             set: { store.setAntiFlickerMerge($0) }
@@ -136,6 +142,14 @@ struct AutomationView: View {
                             set: { store.setIgnoreShort($0) }
                         ))
                         .font(.footnote)
+
+                        Divider()
+
+                        Button {
+                            store.showFullScreen3D = true
+                        } label: {
+                            actionRowLabel("✨ 立即预览全屏 3D 立体液态电池")
+                        }
 
                         Divider()
 
