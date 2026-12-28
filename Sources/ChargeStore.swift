@@ -30,6 +30,10 @@ final class ChargeStore: ObservableObject {
     private var pendingDisconnectLevel: Int?
     private var lastManualStopAt: Date?
     private var tickCounter: Int = 0
+    private var chargingStepBaseLevel: Int = 0
+    private var chargingStepStartDate: Date = Date()
+    private var observedSecPerPercent: Double? = nil
+    private var cachedAvgSpeedPctPerMin: Double = 1.15
 
     private var storageURL: URL {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -41,6 +45,9 @@ final class ChargeStore: ObservableObject {
         Self.sharedInstance = self
         UIDevice.current.isBatteryMonitoringEnabled = true
         refreshDeviceSensors()
+        chargingStepBaseLevel = liveBatteryPercent
+        chargingStepStartDate = Date()
+        cachedAvgSpeedPctPerMin = insights().avgSpeedPctPerMin
         setupObservers()
         startTicker()
         reconcileWithCurrentBatteryState()
@@ -144,7 +151,21 @@ final class ChargeStore: ObservableObject {
     func refreshDeviceSensors(sampleSource: String? = nil) {
         let rawLevel = UIDevice.current.batteryLevel
         if rawLevel >= 0 {
-            liveBatteryPercent = max(0, min(100, Int(round(rawLevel * 100))))
+            let newPercent = max(0, min(100, Int(round(rawLevel * 100))))
+            if state.activeSession != nil && newPercent != chargingStepBaseLevel {
+                let nowDate = Date()
+                if newPercent > chargingStepBaseLevel {
+                    let dt = nowDate.timeIntervalSince(chargingStepStartDate)
+                    let diff = newPercent - chargingStepBaseLevel
+                    if dt >= 8 && dt <= 900 && diff > 0 {
+                        let measured = dt / Double(diff)
+                        observedSecPerPercent = observedSecPerPercent.map { $0 * 0.35 + measured * 0.65 } ?? measured
+                    }
+                }
+                chargingStepBaseLevel = newPercent
+                chargingStepStartDate = nowDate
+            }
+            liveBatteryPercent = newPercent
         }
         liveBatteryState = UIDevice.current.batteryState
         liveThermalState = ProcessInfo.processInfo.thermalState
@@ -321,6 +342,32 @@ final class ChargeStore: ObservableObject {
             let delay = isAntiFlickerEnabled ? 6.0 : 0.5
             scheduleDisconnectConfirmation(delaySec: delay, levelOverride: currentValidBatteryLevel())
         }
+    }
+
+    /// O(1) 实时平滑两位小数电量计算：整数位 100% 锁定 iOS 真实电量，小数位按当前实测充电速率平滑递增，每次真跳格自动校准
+    func smoothChargingPercent(at date: Date) -> Double {
+        let base = liveBatteryPercent
+        guard state.activeSession != nil else { return Double(base) }
+        if base >= 100 { return 100.0 }
+
+        let fallbackSec = 60.0 / max(0.35, min(2.5, cachedAvgSpeedPctPerMin))
+        let baseExpected: Double
+        if let obs = observedSecPerPercent {
+            baseExpected = obs
+        } else {
+            baseExpected = base >= 80 ? fallbackSec * 2.1 : fallbackSec
+        }
+        let expected = max(14.0, min(240.0, baseExpected))
+        let elapsed = max(0.0, date.timeIntervalSince(chargingStepStartDate))
+        let linearCutoff = expected * 0.85
+        let frac: Double
+        if elapsed <= linearCutoff {
+            frac = elapsed / expected
+        } else {
+            let extra = elapsed - linearCutoff
+            frac = 0.85 + 0.14 * (1.0 - exp(-extra / max(10.0, expected * 0.45)))
+        }
+        return Double(base) + min(0.99, max(0.0, frac))
     }
 
     func currentValidBatteryLevel() -> Int? {
@@ -508,6 +555,8 @@ final class ChargeStore: ObservableObject {
                 )
                 state.activeSession = resumed
                 now = Date()
+                chargingStepBaseLevel = lvl ?? liveBatteryPercent
+                chargingStepStartDate = Date()
                 recordBatterySample(source: source, force: true, levelOverride: lvl, isChargingOverride: true)
                 save()
                 return (resumed, true)
@@ -527,6 +576,10 @@ final class ChargeStore: ObservableObject {
         )
         state.activeSession = active
         now = Date()
+        chargingStepBaseLevel = lvl ?? liveBatteryPercent
+        chargingStepStartDate = Date()
+        observedSecPerPercent = nil
+        cachedAvgSpeedPctPerMin = insights().avgSpeedPctPerMin
         recordBatterySample(source: source, force: true, levelOverride: lvl, isChargingOverride: true)
         save()
         return (active, false)
@@ -566,6 +619,8 @@ final class ChargeStore: ObservableObject {
             source: active.source
         )
         state.sessions.insert(session, at: 0)
+        cachedAvgSpeedPctPerMin = insights().avgSpeedPctPerMin
+        observedSecPerPercent = nil
         if let el = endLvl {
             startDischarge(level: el, startTime: customEnd)
         }

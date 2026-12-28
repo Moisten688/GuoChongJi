@@ -7,12 +7,13 @@ struct LiquidBattery3DView: View {
     let isCharging: Bool
     var showCenterLabel: Bool = true
     var interactiveTilt: Bool = true
+    var decimalLevelProvider: ((Date) -> Double)? = nil
 
     @State private var dragTiltX: Double = 0
     @State private var dragTiltY: Double = 0
 
-    private var clampedFraction: Double {
-        max(0.03, min(1.0, Double(level) / 100.0))
+    private func clampedFraction(for exactLevel: Double) -> Double {
+        max(0.03, min(1.0, exactLevel / 100.0))
     }
 
     private var palette: (top: Color, mid: Color, deep: Color, glow: Color, foam: Color) {
@@ -86,7 +87,12 @@ struct LiquidBattery3DView: View {
 
     private var batteryStage: some View {
         TimelineView(.animation(minimumInterval: isCharging ? (1.0 / 60.0) : (1.0 / 24.0))) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
+            let nowDate = timeline.date
+            let t = nowDate.timeIntervalSinceReferenceDate
+            let exactLevel = isCharging ? (decimalLevelProvider?(nowDate) ?? Double(level)) : Double(level)
+            let clampedExact = max(0.0, min(100.0, exactLevel))
+            let intPart = min(100, Int(clampedExact))
+            let fracPart = intPart >= 100 ? 0 : min(99, max(0, Int((clampedExact - Double(intPart)) * 100.0)))
             let autoYaw = isCharging ? sin(t * 0.85) * 4.5 : sin(t * 0.45) * 1.8
             let autoPitch = isCharging ? cos(t * 0.65) * 2.2 : 0.0
 
@@ -115,15 +121,15 @@ struct LiquidBattery3DView: View {
 
                     // 主体 3D 玻璃液态电池绘制层
                     Canvas { ctx, size in
-                        draw3DLiquidBattery(ctx: &ctx, size: size, time: t)
+                        draw3DLiquidBattery(ctx: &ctx, size: size, time: t, fillFrac: clampedFraction(for: clampedExact))
                     }
 
-                    // 中心玻璃态电量读数与充电闪电
+                    // 中心玻璃态电量读数（充电时精确到两位小数持续跳动！）
                     if showCenterLabel {
                         VStack(spacing: 2) {
                             if isCharging {
                                 Image(systemName: "bolt.fill")
-                                    .font(.system(size: max(14, w * 0.18), weight: .heavy))
+                                    .font(.system(size: max(13, w * 0.16), weight: .heavy))
                                     .foregroundStyle(
                                         LinearGradient(
                                             colors: [.white, palette.foam],
@@ -133,12 +139,30 @@ struct LiquidBattery3DView: View {
                                     )
                                     .shadow(color: palette.glow.opacity(0.85), radius: 8)
                                     .scaleEffect(1.0 + 0.07 * sin(t * 3.8))
-                            }
-                            Text("\(level)%")
-                                .font(.system(size: max(18, w * 0.25), weight: .heavy, design: .rounded))
+
+                                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                                    Text("\(intPart)")
+                                        .font(.system(size: max(17, w * 0.23), weight: .heavy, design: .rounded))
+                                        .foregroundStyle(.white)
+                                    Text(String(format: ".%02d", fracPart))
+                                        .font(.system(size: max(11, w * 0.135), weight: .bold, design: .rounded))
+                                        .foregroundStyle(palette.foam)
+                                    Text("%")
+                                        .font(.system(size: max(10, w * 0.115), weight: .bold, design: .rounded))
+                                        .foregroundStyle(.white.opacity(0.88))
+                                }
                                 .monospacedDigit()
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.55), radius: 5, y: 2)
+                                .shadow(color: .black.opacity(0.62), radius: 5, y: 2)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                                .padding(.horizontal, 6)
+                            } else {
+                                Text("\(level)%")
+                                    .font(.system(size: max(18, w * 0.25), weight: .heavy, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white)
+                                    .shadow(color: .black.opacity(0.55), radius: 5, y: 2)
+                            }
                         }
                         .offset(y: h * 0.04)
                     }
@@ -149,7 +173,7 @@ struct LiquidBattery3DView: View {
         }
     }
 
-    private func draw3DLiquidBattery(ctx: inout GraphicsContext, size: CGSize, time: Double) {
+    private func draw3DLiquidBattery(ctx: inout GraphicsContext, size: CGSize, time: Double, fillFrac: Double) {
         let w = size.width
         let h = size.height
 
@@ -213,7 +237,6 @@ struct LiquidBattery3DView: View {
         let innerPath = Path(roundedRect: innerRect, cornerRadius: innerR)
 
         // 计算实时液面基准高度
-        let fillFrac = clampedFraction
         let liquidBaseY = innerRect.maxY - innerRect.height * CGFloat(fillFrac)
         let waveAmp: CGFloat = isCharging ? max(3.8, innerRect.width * 0.055) : max(1.6, innerRect.width * 0.022)
         let speed = isCharging ? 2.8 : 1.05
@@ -494,18 +517,23 @@ struct FullScreenLiquidChargeView: View {
 
                 Spacer()
 
-                // 超大 3D 立体液态玻璃电池（支持手指自由 3D 倾斜查看）
+                // 超大 3D 立体液态玻璃电池（支持手指自由 3D 倾斜 + 实时两位小数跳动）
                 LiquidBattery3DView(
                     level: store.liveBatteryPercent,
                     isCharging: isCharging,
                     showCenterLabel: true,
-                    interactiveTilt: true
+                    interactiveTilt: true,
+                    decimalLevelProvider: { date in
+                        store.smoothChargingPercent(at: date)
+                    }
                 )
                 .frame(width: 210, height: 345)
 
-                Text("手指按住电池拖动可 3D 倾斜观察液态流动")
+                Text(isCharging ? "手指拖动可 3D 旋转 · 整数为系统真值，小数按实时速率平滑递增" : "手指按住电池拖动可 3D 倾斜观察液态流动")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.white.opacity(0.48))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
 
                 VStack(spacing: 8) {
                     if isCharging {

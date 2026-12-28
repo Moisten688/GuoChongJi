@@ -93,7 +93,7 @@ struct OverviewView: View {
             }
 
             HStack(alignment: .center, spacing: 14) {
-                // 左侧：3D 立体液态玻璃电池（点击进入全屏沉浸 3D 交互旋转）
+                // 左侧：3D 立体液态玻璃电池（充电时显示实时递增两位小数，点击进入全屏 3D 交互）
                 Button {
                     store.showFullScreen3D = true
                 } label: {
@@ -101,9 +101,12 @@ struct OverviewView: View {
                         level: store.liveBatteryPercent,
                         isCharging: isCharging,
                         showCenterLabel: true,
-                        interactiveTilt: false
+                        interactiveTilt: false,
+                        decimalLevelProvider: { date in
+                            store.smoothChargingPercent(at: date)
+                        }
                     )
-                    .frame(width: 98, height: 156)
+                    .frame(width: 102, height: 158)
                 }
                 .buttonStyle(.plain)
 
