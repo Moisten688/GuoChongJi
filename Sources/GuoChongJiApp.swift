@@ -62,9 +62,9 @@ struct GuoChongJiApp: App {
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
-                    store.refreshDeviceSensors(sampleSource: "open")
+                    store.handleAppBecameActive()
                 } else if newPhase == .background {
-                    store.scheduleNextBackgroundRefresh()
+                    store.handleAppEnteredBackground()
                 }
             }
         }

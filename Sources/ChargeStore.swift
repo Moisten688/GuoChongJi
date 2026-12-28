@@ -7,6 +7,7 @@ import UIKit
 @MainActor
 final class ChargeStore: ObservableObject {
     static let bgRefreshIdentifier = "com.guochongji.app.batterySample"
+    static let autoResumeGapSec: TimeInterval = 90
     private static var didRegisterBGTask = false
     private static weak var sharedInstance: ChargeStore?
 
@@ -23,6 +24,10 @@ final class ChargeStore: ObservableObject {
     private var timerCancellable: AnyCancellable?
     private var notifCancellables: Set<AnyCancellable> = []
     private var toastTask: Task<Void, Never>?
+    private var pendingDisconnectTask: Task<Void, Never>?
+    private var pendingDisconnectAt: Date?
+    private var pendingDisconnectLevel: Int?
+    private var lastManualStopAt: Date?
     private var tickCounter: Int = 0
 
     private var storageURL: URL {
@@ -178,10 +183,94 @@ final class ChargeStore: ObservableObject {
         liveBatteryState == .charging || liveBatteryState == .full
     }
 
+    var isAntiFlickerEnabled: Bool {
+        state.antiFlickerMergeEnabled ?? true
+    }
+
+    func setAntiFlickerMerge(_ value: Bool) {
+        state.antiFlickerMergeEnabled = value
+        save()
+    }
+
+    private func cancelPendingDisconnect() {
+        pendingDisconnectTask?.cancel()
+        pendingDisconnectTask = nil
+        pendingDisconnectAt = nil
+        pendingDisconnectLevel = nil
+    }
+
+    private func scheduleDisconnectConfirmation(delaySec: Double, levelOverride: Int?) {
+        pendingDisconnectTask?.cancel()
+        if pendingDisconnectAt == nil {
+            pendingDisconnectAt = Date()
+        }
+        if let lvl = levelOverride {
+            pendingDisconnectLevel = lvl
+        }
+        let waitNs = UInt64(max(0.2, delaySec) * 1_000_000_000)
+        pendingDisconnectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: waitNs)
+            guard !Task.isCancelled else { return }
+            self?.finalizePendingDisconnectIfStillUnplugged(forceOnBackground: false)
+        }
+    }
+
+    private func finalizePendingDisconnectIfStillUnplugged(forceOnBackground: Bool) {
+        refreshDeviceSensors()
+        // 只要物理状态恢复充电/充满，立刻取消断连，保持同一次充电不断开
+        if isPhysicallyCharging {
+            cancelPendingDisconnect()
+            return
+        }
+        // iOS 偶尔在切后台/唤醒瞬间返回 .unknown，绝不能误判为拔线
+        if liveBatteryState == .unknown && !forceOnBackground {
+            cancelPendingDisconnect()
+            return
+        }
+        let endAt = pendingDisconnectAt ?? Date()
+        let lvl = pendingDisconnectLevel ?? currentValidBatteryLevel()
+        cancelPendingDisconnect()
+
+        guard state.activeSession != nil else { return }
+        let res = stopCharge(levelOverride: lvl, customEnd: endAt, isManualStop: false)
+        if !forceOnBackground {
+            if let f = res.finished {
+                let wText = f.avgWatts(effectiveCapacity: effectiveCapacityMah, nominalVoltage: state.batteryProfile.nominalVoltage)
+                    .map { " · 约\(String(format: "%.1f", $0))W" } ?? ""
+                showToast("🔋 充电结束！本次 \(ChargeFormatters.formatDurationLong(f.durationSec))\(wText)")
+            } else if res.ignoredShort {
+                showToast("已忽略 5 秒内短插误触")
+            }
+        }
+    }
+
+    func handleAppBecameActive() {
+        refreshDeviceSensors(sampleSource: "open")
+        if isPhysicallyCharging {
+            cancelPendingDisconnect()
+            if state.activeSession == nil {
+                _ = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
+            }
+        } else if liveBatteryState == .unplugged {
+            if let active = state.activeSession, active.source != "manual" {
+                scheduleDisconnectConfirmation(delaySec: isAntiFlickerEnabled ? 4.0 : 0.5, levelOverride: currentValidBatteryLevel())
+            } else if state.activeSession == nil && state.activeDischarge == nil, let lvl = currentValidBatteryLevel() {
+                startDischarge(level: lvl)
+            }
+        }
+    }
+
+    func handleAppEnteredBackground() {
+        if pendingDisconnectAt != nil {
+            finalizePendingDisconnectIfStillUnplugged(forceOnBackground: true)
+        }
+        scheduleNextBackgroundRefresh()
+    }
+
     private func reconcileWithCurrentBatteryState() {
         if isPhysicallyCharging && state.activeSession == nil {
             _ = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
-        } else if !isPhysicallyCharging && state.activeSession == nil && state.activeDischarge == nil {
+        } else if liveBatteryState == .unplugged && state.activeSession == nil && state.activeDischarge == nil {
             if let lvl = currentValidBatteryLevel() {
                 startDischarge(level: lvl)
             }
@@ -190,18 +279,34 @@ final class ChargeStore: ObservableObject {
     }
 
     private func handleNativeBatteryStateChange() {
+        let rawState = UIDevice.current.batteryState
+        // 关键修复：系统偶发返回 .unknown 时绝不能误当成拔线断充
+        if rawState == .unknown {
+            refreshDeviceSensors()
+            return
+        }
+
         let wasCharging = isPhysicallyCharging
         refreshDeviceSensors()
         let nowCharging = isPhysicallyCharging
 
-        if nowCharging && !wasCharging {
-            _ = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
-            showToast("⚡ 已接入充电器（\(liveBatteryPercent)%），自动开始计时")
-        } else if !nowCharging && wasCharging && state.activeSession != nil {
-            let res = stopCharge(levelOverride: currentValidBatteryLevel())
-            if let finished = res.finished {
-                showToast("🔋 充电结束：\(ChargeFormatters.formatDurationLong(finished.durationSec))")
+        if nowCharging {
+            let hadPending = (pendingDisconnectTask != nil)
+            cancelPendingDisconnect()
+            if state.activeSession == nil {
+                let (_, resumed) = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
+                if resumed {
+                    showToast("⚡ 检测到充电器短暂波动，已自动续接本次充电")
+                } else {
+                    showToast("⚡ 已接入充电器（\(liveBatteryPercent)%），自动开始计时")
+                }
+            } else if hadPending {
+                showToast("⚡ 充电连接已稳定，继续计时")
             }
+        } else if liveBatteryState == .unplugged && state.activeSession != nil && (wasCharging || pendingDisconnectTask == nil) {
+            // 关键修复：6 秒断充防抖，过滤多口快充头 PD 重协商 / 无线充瞬断 / 线材轻晃
+            let delay = isAntiFlickerEnabled ? 6.0 : 0.5
+            scheduleDisconnectConfirmation(delaySec: delay, levelOverride: currentValidBatteryLevel())
         }
     }
 
@@ -279,27 +384,38 @@ final class ChargeStore: ObservableObject {
         let effectiveLevel = currentValidBatteryLevel() ?? parsedParamLevel
 
         if action == "connect" || action == "start" {
+            cancelPendingDisconnect()
             let modeParam = comps?.queryItems?.first(where: { $0.name == "mode" })?.value
             let mode = modeParam.flatMap { ChargeMode(rawValue: $0) }
-            let (_, already) = startCharge(levelOverride: effectiveLevel, source: "shortcut", mode: mode)
+            let (_, resumedOrAlready) = startCharge(levelOverride: effectiveLevel, source: "shortcut", mode: mode)
             selectedTab = 0
-            if already {
-                showToast("⚡ 正在持续充电计时中")
+            if resumedOrAlready {
+                showToast("⚡ 已自动续接本次充电，持续计时中")
             } else {
                 let lvlText = effectiveLevel.map { "（起始 \($0)%）" } ?? ""
                 showToast("⚡ 已开始充电\(lvlText)，实时计时中！")
             }
         } else if action == "disconnect" || action == "stop" {
-            let (finished, ignored) = stopCharge(levelOverride: effectiveLevel)
             selectedTab = 0
-            if let f = finished {
-                let wText = f.avgWatts(effectiveCapacity: effectiveCapacityMah, nominalVoltage: state.batteryProfile.nominalVoltage)
-                    .map { " · 约\(String(format: "%.1f", $0))W" } ?? ""
-                showToast("🔋 充电结束！本次 \(ChargeFormatters.formatDurationLong(f.durationSec))\(wText)")
-            } else if ignored {
-                showToast("已忽略 5 秒内短插误触")
+            refreshDeviceSensors()
+            if isPhysicallyCharging {
+                // 收到拔线指令但硬件已经重新通电（快充重握手/自动化误勾），延迟 3 秒复核，不误断
+                scheduleDisconnectConfirmation(delaySec: 3.0, levelOverride: effectiveLevel)
+                showToast("⚡ 检测到仍在供电，防抖复核中…")
+            } else if isAntiFlickerEnabled && state.activeSession != nil {
+                scheduleDisconnectConfirmation(delaySec: 4.0, levelOverride: effectiveLevel)
+                showToast("🔋 检测到拔线，4 秒后确认结算（重连将自动续接）")
             } else {
-                showToast("已记录拔线状态")
+                let (finished, ignored) = stopCharge(levelOverride: effectiveLevel, isManualStop: false)
+                if let f = finished {
+                    let wText = f.avgWatts(effectiveCapacity: effectiveCapacityMah, nominalVoltage: state.batteryProfile.nominalVoltage)
+                        .map { " · 约\(String(format: "%.1f", $0))W" } ?? ""
+                    showToast("🔋 充电结束！本次 \(ChargeFormatters.formatDurationLong(f.durationSec))\(wText)")
+                } else if ignored {
+                    showToast("已忽略 5 秒内短插误触")
+                } else {
+                    showToast("已记录拔线状态")
+                }
             }
         }
     }
@@ -342,6 +458,7 @@ final class ChargeStore: ObservableObject {
     // MARK: - 充电会话管理
     @discardableResult
     func startCharge(levelOverride: Int? = nil, source: String = "manual", mode: ChargeMode? = nil, customStart: Date = Date()) -> (ActiveChargeSession, Bool) {
+        cancelPendingDisconnect()
         refreshDeviceSensors()
         let lvl = levelOverride ?? currentValidBatteryLevel()
 
@@ -351,9 +468,33 @@ final class ChargeStore: ObservableObject {
                 return (existing, true)
             }
             if elapsed > 12 * 3600 {
-                _ = stopCharge(levelOverride: nil, customEnd: existing.startTime.addingTimeInterval(2 * 3600))
+                _ = stopCharge(levelOverride: nil, customEnd: existing.startTime.addingTimeInterval(2 * 3600), isManualStop: false)
             } else {
                 return (existing, true)
+            }
+        }
+
+        // 关键修复：90 秒内充电器断连重连自动续接同一条充电记录（解决快充头重握手导致反复几十秒断充）
+        if isAntiFlickerEnabled && source != "manual", let last = state.sessions.first {
+            let gap = customStart.timeIntervalSince(last.endTime)
+            let wasRecentManualStop = lastManualStopAt.map { abs($0.timeIntervalSince(last.endTime)) < 5 } ?? false
+            if gap >= -5 && gap <= Self.autoResumeGapSec && !wasRecentManualStop {
+                state.sessions.removeFirst()
+                state.activeDischarge = nil
+                let resumed = ActiveChargeSession(
+                    id: last.id,
+                    startTime: last.startTime,
+                    startLevel: last.startLevel ?? lvl,
+                    peakThermalRaw: max(last.peakThermalRaw ?? 0, liveThermalState.rawValue),
+                    chargeMode: mode ?? last.chargeMode,
+                    lowPowerMode: last.lowPowerMode ?? liveLowPowerMode,
+                    source: last.source
+                )
+                state.activeSession = resumed
+                now = Date()
+                recordBatterySample(source: source, force: true, levelOverride: lvl, isChargingOverride: true)
+                save()
+                return (resumed, true)
             }
         }
 
@@ -376,11 +517,15 @@ final class ChargeStore: ObservableObject {
     }
 
     @discardableResult
-    func stopCharge(levelOverride: Int? = nil, customEnd: Date = Date()) -> (finished: ChargeSession?, ignoredShort: Bool) {
+    func stopCharge(levelOverride: Int? = nil, customEnd: Date = Date(), isManualStop: Bool = false) -> (finished: ChargeSession?, ignoredShort: Bool) {
+        cancelPendingDisconnect()
         refreshDeviceSensors()
         guard let active = state.activeSession else { return (nil, false) }
         let dur = max(1.0, customEnd.timeIntervalSince(active.startTime))
         state.activeSession = nil
+        if isManualStop {
+            lastManualStopAt = customEnd
+        }
 
         let endLvl = levelOverride ?? currentValidBatteryLevel()
 
@@ -411,6 +556,41 @@ final class ChargeStore: ObservableObject {
         recordBatterySample(source: "disconnect", force: true, levelOverride: endLvl, isChargingOverride: false)
         save()
         return (session, false)
+    }
+
+    @discardableResult
+    func mergeShortFragmentedSessions(maxGapSec: TimeInterval = 90) -> Int {
+        guard state.sessions.count >= 2 else { return 0 }
+        let sorted = state.sessions.sorted { $0.startTime < $1.startTime }
+        var merged: [ChargeSession] = []
+        var mergedCount = 0
+
+        for item in sorted {
+            if var prev = merged.last {
+                let gap = item.startTime.timeIntervalSince(prev.endTime)
+                if gap >= -10 && gap <= maxGapSec {
+                    let newEnd = max(prev.endTime, item.endTime)
+                    prev.endTime = newEnd
+                    prev.durationSec = max(1.0, newEnd.timeIntervalSince(prev.startTime))
+                    if let el = item.endLevel { prev.endLevel = el }
+                    prev.peakThermalRaw = max(prev.peakThermalRaw ?? 0, item.peakThermalRaw ?? 0)
+                    prev.lowPowerMode = (prev.lowPowerMode ?? false) || (item.lowPowerMode ?? false)
+                    merged[merged.count - 1] = prev
+                    mergedCount += 1
+                    continue
+                }
+            }
+            merged.append(item)
+        }
+
+        if mergedCount > 0 {
+            state.sessions = merged.sorted { $0.startTime > $1.startTime }
+            save()
+            showToast("✅ 已将 \(mergedCount) 条短断连碎片合并为连续充电记录")
+        } else {
+            showToast("当前记录都很完整，没有可合并的短断连碎片")
+        }
+        return mergedCount
     }
 
     func setActiveChargeMode(_ mode: ChargeMode) {

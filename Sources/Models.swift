@@ -368,6 +368,7 @@ struct PersistedState: Codable {
     var version: Int = 1
     var deviceName: String? = nil
     var ignoreShortUnder5s: Bool = false
+    var antiFlickerMergeEnabled: Bool? = true
     var defaultChargeMode: ChargeMode = .wired
     var batteryProfile: BatteryProfile = .makeDefault()
     var activeSession: ActiveChargeSession? = nil

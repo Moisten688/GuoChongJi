@@ -179,7 +179,7 @@ struct OverviewView: View {
 
             Button {
                 if isCharging {
-                    let res = store.stopCharge()
+                    let res = store.stopCharge(isManualStop: true)
                     if let f = res.finished {
                         store.showToast("🔋 本次充电已保存：\(ChargeFormatters.formatDurationLong(f.durationSec))")
                     } else if res.ignoredShort {

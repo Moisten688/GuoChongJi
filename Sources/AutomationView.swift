@@ -120,16 +120,30 @@ struct AutomationView: View {
                     .background(Color(.secondarySystemGroupedBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-                    // 3. 偏好设置
+                    // 3. 偏好设置与防抖
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("偏好设置与进阶")
+                        Text("偏好设置与防抖")
                             .font(.subheadline.weight(.bold))
+
+                        Toggle("充电短断连防抖与自动续接（90秒内重连自动合并）", isOn: Binding(
+                            get: { store.isAntiFlickerEnabled },
+                            set: { store.setAntiFlickerMerge($0) }
+                        ))
+                        .font(.footnote)
 
                         Toggle("忽略 5 秒以内的极短误触充电", isOn: Binding(
                             get: { store.state.ignoreShortUnder5s },
                             set: { store.setIgnoreShort($0) }
                         ))
                         .font(.footnote)
+
+                        Divider()
+
+                        Button {
+                            _ = store.mergeShortFragmentedSessions()
+                        } label: {
+                            actionRowLabel("🔗 一键合并已有历史短断连碎片记录")
+                        }
 
                         Divider()
 
