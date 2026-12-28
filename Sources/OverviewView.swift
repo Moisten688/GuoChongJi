@@ -82,71 +82,20 @@ struct OverviewView: View {
         let useMangaBg = theme.preset.isEvaStyle && !backdropImages.isEmpty
         let isLightPaper = store.isLightMangaPaper && useMangaBg
         let currentStage = store.currentMangaStage()
-        let primaryInk: Color = isLightPaper ? Color.black : Color.white
-        let secondaryInk: Color = isLightPaper ? Color.black.opacity(0.66) : Color.white.opacity(0.80)
         let cardCorner: CGFloat = useMangaBg ? 12 : 24
+        let borderCol: Color = isLightPaper
+            ? Color.black
+            : (useMangaBg ? Color.white.opacity(0.35) : store.activeAccentColor.opacity(0.42))
+        let borderWidth: CGFloat = isLightPaper ? 2.2 : 1.5
+        let shadowCol: Color = isLightPaper ? Color.black.opacity(0.22) : store.activeAccentColor.opacity(0.22)
+        let shadowRadius: CGFloat = isLightPaper ? 0 : 14
+        let shadowX: CGFloat = isLightPaper ? 4 : 0
+        let shadowY: CGFloat = isLightPaper ? 4 : 6
 
         return VStack(alignment: .leading, spacing: 12) {
-            // 顶部：还原贞本义行 [STAGE.XX] 漫画扉页徽章 + 快捷换页 & 全屏3D
-            HStack(spacing: 6) {
-                if useMangaBg, let st = currentStage {
-                    EvaMangaStageBadge(
-                        stageCode: st.stageCode,
-                        title: st.title,
-                        lightPaperMode: isLightPaper,
-                        compact: true
-                    )
-                } else {
-                    Text(isCharging ? "⚡ 正在充电 · 3D液态监测" : "🔋 离电使用中 · 3D实时监测")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.94))
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                if useMangaBg {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            store.stepMangaStage(by: 1)
-                        }
-                    } label: {
-                        Text("🔀 换页")
-                            .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(isLightPaper ? Color.white.opacity(0.92) : Color.black.opacity(0.55))
-                            .foregroundStyle(isLightPaper ? Color.black : Color.white)
-                            .overlay(
-                                Rectangle()
-                                    .stroke(isLightPaper ? Color.black : Color.white.opacity(0.45), lineWidth: 1.2)
-                            )
-                    }
-                } else {
-                    Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.black.opacity(0.38))
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
-                }
-
-                Button {
-                    store.showFullScreen3D = true
-                } label: {
-                    Text("⛶ 全屏3D")
-                        .font(.caption2.weight(.bold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(isLightPaper ? Color.black : store.activeAccentColor.opacity(0.82))
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: useMangaBg ? 3 : 12, style: .continuous))
-                }
-            }
+            heroTopBar(useMangaBg: useMangaBg, isLightPaper: isLightPaper, isCharging: isCharging, currentStage: currentStage)
 
             HStack(alignment: .center, spacing: 12) {
-                // 左侧：3D 立体液态玻璃电池（在纯黑白漫画扉页上立体感极强，点击进入全屏 3D 交互）
                 Button {
                     store.showFullScreen3D = true
                 } label: {
@@ -164,234 +113,344 @@ struct OverviewView: View {
                 }
                 .buttonStyle(.plain)
 
-                // 右侧：漫画分格数据铭牌（既保证全部数字一目了然，又不遮挡漫画原画人物清晰度！）
-                VStack(alignment: .leading, spacing: 5) {
-                    if isCharging {
-                        HStack(spacing: 4) {
-                            Text("⚡ 充电中")
-                                .font(.system(size: 10, weight: .black, design: .monospaced))
-                                .foregroundStyle(store.activeAccentColor)
-                            Spacer()
-                            Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(secondaryInk)
-                        }
-
-                        Text(ChargeFormatters.formatClock(liveEst?.elapsedSec ?? 0))
-                            .font(.system(size: 25, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(primaryInk)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-
-                        if let s = active?.startLevel {
-                            Text("起始 \(s)% · 容量 \(store.effectiveCapacityMah)mAh")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(secondaryInk)
-                        }
-
-                        if let est = liveEst {
-                            let energyParts: [String] = [
-                                est.estMahAdded.map { "+\($0)mAh" },
-                                est.estWhAdded.map { String(format: "%.2fWh", $0) }
-                            ].compactMap { $0 }
-                            if !energyParts.isEmpty {
-                                Text("已充入 \(energyParts.joined(separator: " · "))")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(isLightPaper ? store.activeAccentColor : Color(red: 0.45, green: 1.0, blue: 0.78))
-                            }
-
-                            let etaParts: [String] = [
-                                est.eta80Text.map { "80% \($0)" },
-                                est.eta100Text.map { "充满 \($0)" }
-                            ].compactMap { $0 }
-                            if !etaParts.isEmpty {
-                                Text("预计 \(etaParts.joined(separator: " · "))")
-                                    .font(.caption2)
-                                    .foregroundStyle(secondaryInk)
-                            }
-                        }
-                    } else if let drain = liveDrain {
-                        HStack(spacing: 4) {
-                            Text("本轮离电续航")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(secondaryInk)
-                            Spacer()
-                            Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(secondaryInk)
-                        }
-                        Text("-\(drain.dropPercent)% · \(ChargeFormatters.formatDurationCompact(drain.elapsedSec))")
-                            .font(.system(size: 20, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(primaryInk)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-
-                        let rateStr = drain.drainRatePerHour.map { String(format: "%.1f%%/时", $0) } ?? "采样中"
-                        Text("起始 \(drain.startLevel)% · 掉电 \(rateStr)")
-                            .font(.caption2)
-                            .foregroundStyle(secondaryInk)
-
-                        if let rem = drain.estRemainingHours {
-                            Text("预计还能用约 \(String(format: "%.1f", rem)) 小时")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(isLightPaper ? store.activeAccentColor : Color(red: 0.56, green: 0.85, blue: 1.0))
-                        } else {
-                            Text("实际容量 \(store.effectiveCapacityMah)mAh")
-                                .font(.caption2)
-                                .foregroundStyle(secondaryInk)
-                        }
-                    } else {
-                        Text("等待接入充电器")
-                            .font(.headline.weight(.bold))
-                            .foregroundStyle(primaryInk)
-                        Text("实际容量 \(store.effectiveCapacityMah)mAh")
-                            .font(.caption2)
-                            .foregroundStyle(secondaryInk)
-                    }
-
-                    if store.liveLowPowerMode {
-                        Text("🟡 低电量模式已开")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.yellow.opacity(isLightPaper ? 0.35 : 0.26))
-                            .foregroundStyle(isLightPaper ? Color.black : Color.yellow)
-                            .clipShape(Capsule())
-                    } else {
-                        Text("点左侧3D电池全屏旋转 ↗")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(secondaryInk.opacity(0.85))
-                    }
-                }
-                .padding(useMangaBg ? 10 : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    if useMangaBg {
-                        Rectangle()
-                            .fill(isLightPaper ? Color.white.opacity(0.84) : Color.black.opacity(0.56))
-                            .overlay(
-                                Rectangle()
-                                    .stroke(isLightPaper ? Color.black.opacity(0.88) : Color.white.opacity(0.32), lineWidth: 1.4)
-                            )
-                            .shadow(color: Color.black.opacity(isLightPaper ? 0.14 : 0.35), radius: 0, x: 2.5, y: 2.5)
-                    }
-                }
+                heroMetricsPlaque(
+                    active: active,
+                    liveEst: liveEst,
+                    liveDrain: liveDrain,
+                    isCharging: isCharging,
+                    useMangaBg: useMangaBg,
+                    isLightPaper: isLightPaper
+                )
             }
 
             if isCharging {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(ChargeMode.allCases) { mode in
-                            let selected = (active?.chargeMode ?? .wired) == mode
-                            Button {
-                                store.setActiveChargeMode(mode)
-                            } label: {
-                                Text("\(mode.icon) \(mode.label)")
-                                    .font(.caption2.weight(.bold))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(
-                                        selected
-                                            ? (isLightPaper ? Color.black : Color(red: 0.20, green: 0.92, blue: 0.64))
-                                            : (isLightPaper ? Color.white.opacity(0.88) : Color.white.opacity(0.14))
-                                    )
-                                    .foregroundStyle(
-                                        selected
-                                            ? (isLightPaper ? Color.white : Color(red: 0.02, green: 0.16, blue: 0.14))
-                                            : (isLightPaper ? Color.black : Color.white)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: useMangaBg ? 4 : 20, style: .continuous)
-                                            .stroke(isLightPaper ? Color.black.opacity(0.78) : Color.clear, lineWidth: 1.1)
-                                    )
-                                    .clipShape(RoundedRectangle(cornerRadius: useMangaBg ? 4 : 20, style: .continuous))
-                            }
-                        }
-                    }
-                }
+                heroChargeModeStrip(active: active, useMangaBg: useMangaBg, isLightPaper: isLightPaper)
             } else if let last = store.state.sessions.first {
-                let wText = last.avgWatts(effectiveCapacity: store.effectiveCapacityMah, nominalVoltage: store.state.batteryProfile.nominalVoltage)
-                    .map { String(format: " · 约%.1fW", $0) } ?? ""
-                Text("上次：\(ChargeFormatters.formatTimeRange(start: last.startTime, end: last.endTime, isActive: false)) · \(ChargeFormatters.formatDurationCompact(last.durationSec))\(wText)")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(primaryInk.opacity(0.88))
-                    .padding(.horizontal, useMangaBg ? 8 : 0)
-                    .padding(.vertical, useMangaBg ? 4 : 0)
-                    .background(useMangaBg ? (isLightPaper ? Color.white.opacity(0.84) : Color.black.opacity(0.48)) : Color.clear)
-                    .overlay(
-                        Rectangle()
-                            .stroke(useMangaBg && isLightPaper ? Color.black.opacity(0.65) : Color.clear, lineWidth: 1)
-                    )
+                heroLastSessionStrip(last: last, useMangaBg: useMangaBg, isLightPaper: isLightPaper)
             }
 
-            Button {
-                if isCharging {
-                    let res = store.stopCharge(isManualStop: true)
-                    if let f = res.finished {
-                        store.showToast("🔋 本次充电已保存：\(ChargeFormatters.formatDurationLong(f.durationSec))")
-                    } else if res.ignoredShort {
-                        store.showToast("已忽略 5 秒内短插误触")
-                    }
-                } else {
-                    _ = store.startCharge(source: "manual")
-                    store.showToast("⚡ 已手动开始充电，3D 液态动画已启动")
-                }
-            } label: {
-                Text(isCharging ? "⏹ 结束本次充电" : "⚡ 手动开始计时（体验 3D 充电动画）")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .background(
-                        isLightPaper
-                            ? (isCharging ? Color.black.opacity(0.86) : Color.black)
-                            : (isCharging ? Color.black.opacity(0.45) : store.activeAccentColor.opacity(0.88))
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: useMangaBg ? 6 : 13, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: useMangaBg ? 6 : 13, style: .continuous)
-                            .stroke(isLightPaper ? store.activeAccentColor.opacity(0.75) : Color.white.opacity(0.24), lineWidth: isLightPaper ? 1.5 : 1)
-                    )
-            }
+            heroActionButton(isCharging: isCharging, useMangaBg: useMangaBg, isLightPaper: isLightPaper)
         }
         .padding(16)
-        .background {
-            if useMangaBg {
-                EvaMangaBackdropView(
-                    theme: theme,
-                    images: backdropImages,
-                    isCharging: isCharging,
-                    isFullScreen: false,
-                    lightPaperMode: isLightPaper
-                )
-            } else {
-                LinearGradient(
-                    colors: isCharging
-                        ? [Color(red: 0.03, green: 0.09, blue: 0.14), Color(red: 0.04, green: 0.18, blue: 0.22), Color(red: 0.05, green: 0.24, blue: 0.25)]
-                        : [Color(red: 0.07, green: 0.11, blue: 0.18), Color(red: 0.10, green: 0.16, blue: 0.26), Color(red: 0.06, green: 0.21, blue: 0.30)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
-        }
+        .background(heroCardBackground(theme: theme, images: backdropImages, isCharging: isCharging, useMangaBg: useMangaBg, isLightPaper: isLightPaper))
         .clipShape(RoundedRectangle(cornerRadius: cardCorner, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: cardCorner, style: .continuous)
-                .stroke(
-                    isLightPaper
-                        ? Color.black
-                        : (useMangaBg ? Color.white.opacity(0.35) : store.activeAccentColor.opacity(0.42)),
-                    lineWidth: isLightPaper ? 2.2 : 1.5
+                .stroke(borderCol, lineWidth: borderWidth)
+        )
+        .shadow(color: shadowCol, radius: shadowRadius, x: shadowX, y: shadowY)
+    }
+
+    @ViewBuilder
+    private func heroCardBackground(theme: ThemeSettings, images: [UIImage], isCharging: Bool, useMangaBg: Bool, isLightPaper: Bool) -> some View {
+        if useMangaBg {
+            EvaMangaBackdropView(
+                theme: theme,
+                images: images,
+                isCharging: isCharging,
+                isFullScreen: false,
+                lightPaperMode: isLightPaper
+            )
+        } else {
+            let gradColors: [Color] = isCharging
+                ? [Color(red: 0.03, green: 0.09, blue: 0.14), Color(red: 0.04, green: 0.18, blue: 0.22), Color(red: 0.05, green: 0.24, blue: 0.25)]
+                : [Color(red: 0.07, green: 0.11, blue: 0.18), Color(red: 0.10, green: 0.16, blue: 0.26), Color(red: 0.06, green: 0.21, blue: 0.30)]
+            LinearGradient(colors: gradColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+
+    private func heroTopBar(useMangaBg: Bool, isLightPaper: Bool, isCharging: Bool, currentStage: EvaMangaStage?) -> some View {
+        let flipBg: Color = isLightPaper ? Color.white.opacity(0.92) : Color.black.opacity(0.55)
+        let flipFg: Color = isLightPaper ? Color.black : Color.white
+        let flipBorder: Color = isLightPaper ? Color.black : Color.white.opacity(0.45)
+        let fullBg: Color = isLightPaper ? Color.black : store.activeAccentColor.opacity(0.82)
+        let fullCorner: CGFloat = useMangaBg ? 3 : 12
+
+        return HStack(spacing: 6) {
+            if useMangaBg, let st = currentStage {
+                EvaMangaStageBadge(
+                    stageCode: st.stageCode,
+                    title: st.title,
+                    lightPaperMode: isLightPaper,
+                    compact: true
                 )
-        )
-        .shadow(
-            color: isLightPaper ? Color.black.opacity(0.22) : store.activeAccentColor.opacity(0.22),
-            radius: isLightPaper ? 0 : 14,
-            x: isLightPaper ? 4 : 0,
-            y: isLightPaper ? 4 : 6
-        )
+            } else {
+                Text(isCharging ? "⚡ 正在充电 · 3D液态监测" : "🔋 离电使用中 · 3D实时监测")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.94))
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            if useMangaBg {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        store.stepMangaStage(by: 1)
+                    }
+                } label: {
+                    Text("🔀 换页")
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(flipBg)
+                        .foregroundStyle(flipFg)
+                        .overlay(Rectangle().stroke(flipBorder, lineWidth: 1.2))
+                }
+            } else {
+                Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.black.opacity(0.38))
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+            }
+
+            Button {
+                store.showFullScreen3D = true
+            } label: {
+                Text("⛶ 全屏3D")
+                    .font(.caption2.weight(.bold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(fullBg)
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: fullCorner, style: .continuous))
+            }
+        }
+    }
+
+    private func heroMetricsPlaque(
+        active: ActiveChargeSession?,
+        liveEst: LiveEstimate?,
+        liveDrain: LiveDrainStatus?,
+        isCharging: Bool,
+        useMangaBg: Bool,
+        isLightPaper: Bool
+    ) -> some View {
+        let primaryInk: Color = isLightPaper ? Color.black : Color.white
+        let secondaryInk: Color = isLightPaper ? Color.black.opacity(0.66) : Color.white.opacity(0.80)
+        let chargeHighlight: Color = isLightPaper ? store.activeAccentColor : Color(red: 0.45, green: 1.0, blue: 0.78)
+        let drainHighlight: Color = isLightPaper ? store.activeAccentColor : Color(red: 0.56, green: 0.85, blue: 1.0)
+        let plaqueFill: Color = isLightPaper ? Color.white.opacity(0.84) : Color.black.opacity(0.56)
+        let plaqueStroke: Color = isLightPaper ? Color.black.opacity(0.88) : Color.white.opacity(0.32)
+        let plaqueShadow: Color = Color.black.opacity(isLightPaper ? 0.14 : 0.35)
+        let pad: CGFloat = useMangaBg ? 10 : 0
+
+        return VStack(alignment: .leading, spacing: 5) {
+            if isCharging {
+                HStack(spacing: 4) {
+                    Text("⚡ 充电中")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(store.activeAccentColor)
+                    Spacer()
+                    Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(secondaryInk)
+                }
+
+                Text(ChargeFormatters.formatClock(liveEst?.elapsedSec ?? 0))
+                    .font(.system(size: 25, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(primaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
+                if let s = active?.startLevel {
+                    Text("起始 \(s)% · 容量 \(store.effectiveCapacityMah)mAh")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(secondaryInk)
+                }
+
+                if let est = liveEst {
+                    let energyParts: [String] = [
+                        est.estMahAdded.map { "+\($0)mAh" },
+                        est.estWhAdded.map { String(format: "%.2fWh", $0) }
+                    ].compactMap { $0 }
+                    if !energyParts.isEmpty {
+                        Text("已充入 \(energyParts.joined(separator: " · "))")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(chargeHighlight)
+                    }
+
+                    let etaParts: [String] = [
+                        est.eta80Text.map { "80% \($0)" },
+                        est.eta100Text.map { "充满 \($0)" }
+                    ].compactMap { $0 }
+                    if !etaParts.isEmpty {
+                        Text("预计 \(etaParts.joined(separator: " · "))")
+                            .font(.caption2)
+                            .foregroundStyle(secondaryInk)
+                    }
+                }
+            } else if let drain = liveDrain {
+                HStack(spacing: 4) {
+                    Text("本轮离电续航")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(secondaryInk)
+                    Spacer()
+                    Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(secondaryInk)
+                }
+
+                Text("-\(drain.dropPercent)% · \(ChargeFormatters.formatDurationCompact(drain.elapsedSec))")
+                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(primaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
+                let rateStr = drain.drainRatePerHour.map { String(format: "%.1f%%/时", $0) } ?? "采样中"
+                Text("起始 \(drain.startLevel)% · 掉电 \(rateStr)")
+                    .font(.caption2)
+                    .foregroundStyle(secondaryInk)
+
+                if let rem = drain.estRemainingHours {
+                    Text("预计还能用约 \(String(format: "%.1f", rem)) 小时")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(drainHighlight)
+                } else {
+                    Text("实际容量 \(store.effectiveCapacityMah)mAh")
+                        .font(.caption2)
+                        .foregroundStyle(secondaryInk)
+                }
+            } else {
+                Text("等待接入充电器")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(primaryInk)
+                Text("实际容量 \(store.effectiveCapacityMah)mAh")
+                    .font(.caption2)
+                    .foregroundStyle(secondaryInk)
+            }
+
+            if store.liveLowPowerMode {
+                let lpmBg: Color = Color.yellow.opacity(isLightPaper ? 0.35 : 0.26)
+                let lpmFg: Color = isLightPaper ? Color.black : Color.yellow
+                Text("🟡 低电量模式已开")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(lpmBg)
+                    .foregroundStyle(lpmFg)
+                    .clipShape(Capsule())
+            } else {
+                Text("点左侧3D电池全屏旋转 ↗")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(secondaryInk.opacity(0.85))
+            }
+        }
+        .padding(pad)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if useMangaBg {
+                Rectangle()
+                    .fill(plaqueFill)
+                    .overlay(Rectangle().stroke(plaqueStroke, lineWidth: 1.4))
+                    .shadow(color: plaqueShadow, radius: 0, x: 2.5, y: 2.5)
+            }
+        }
+    }
+
+    private func heroChargeModeStrip(active: ActiveChargeSession?, useMangaBg: Bool, isLightPaper: Bool) -> some View {
+        let chipCorner: CGFloat = useMangaBg ? 4 : 20
+        let strokeColor: Color = isLightPaper ? Color.black.opacity(0.78) : Color.clear
+
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(ChargeMode.allCases) { mode in
+                    let selected = (active?.chargeMode ?? .wired) == mode
+                    let bg: Color = {
+                        if selected {
+                            return isLightPaper ? Color.black : Color(red: 0.20, green: 0.92, blue: 0.64)
+                        }
+                        return isLightPaper ? Color.white.opacity(0.88) : Color.white.opacity(0.14)
+                    }()
+                    let fg: Color = {
+                        if selected {
+                            return isLightPaper ? Color.white : Color(red: 0.02, green: 0.16, blue: 0.14)
+                        }
+                        return isLightPaper ? Color.black : Color.white
+                    }()
+
+                    Button {
+                        store.setActiveChargeMode(mode)
+                    } label: {
+                        Text("\(mode.icon) \(mode.label)")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(bg)
+                            .foregroundStyle(fg)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: chipCorner, style: .continuous)
+                                    .stroke(strokeColor, lineWidth: 1.1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: chipCorner, style: .continuous))
+                    }
+                }
+            }
+        }
+    }
+
+    private func heroLastSessionStrip(last: ChargeSession, useMangaBg: Bool, isLightPaper: Bool) -> some View {
+        let wText = last.avgWatts(effectiveCapacity: store.effectiveCapacityMah, nominalVoltage: store.state.batteryProfile.nominalVoltage)
+            .map { String(format: " · 约%.1fW", $0) } ?? ""
+        let textCol: Color = isLightPaper ? Color.black.opacity(0.88) : Color.white.opacity(0.84)
+        let bgCol: Color = {
+            if !useMangaBg { return Color.clear }
+            return isLightPaper ? Color.white.opacity(0.84) : Color.black.opacity(0.48)
+        }()
+        let borderCol: Color = (useMangaBg && isLightPaper) ? Color.black.opacity(0.65) : Color.clear
+        let hPad: CGFloat = useMangaBg ? 8 : 0
+        let vPad: CGFloat = useMangaBg ? 4 : 0
+
+        return Text("上次：\(ChargeFormatters.formatTimeRange(start: last.startTime, end: last.endTime, isActive: false)) · \(ChargeFormatters.formatDurationCompact(last.durationSec))\(wText)")
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(textCol)
+            .padding(.horizontal, hPad)
+            .padding(.vertical, vPad)
+            .background(bgCol)
+            .overlay(Rectangle().stroke(borderCol, lineWidth: 1))
+    }
+
+    private func heroActionButton(isCharging: Bool, useMangaBg: Bool, isLightPaper: Bool) -> some View {
+        let btnBg: Color = {
+            if isLightPaper {
+                return isCharging ? Color.black.opacity(0.86) : Color.black
+            }
+            return isCharging ? Color.black.opacity(0.45) : store.activeAccentColor.opacity(0.88)
+        }()
+        let btnCorner: CGFloat = useMangaBg ? 6 : 13
+        let btnStroke: Color = isLightPaper ? store.activeAccentColor.opacity(0.75) : Color.white.opacity(0.24)
+        let btnStrokeW: CGFloat = isLightPaper ? 1.5 : 1.0
+
+        return Button {
+            if isCharging {
+                let res = store.stopCharge(isManualStop: true)
+                if let f = res.finished {
+                    store.showToast("🔋 本次充电已保存：\(ChargeFormatters.formatDurationLong(f.durationSec))")
+                } else if res.ignoredShort {
+                    store.showToast("已忽略 5 秒内短插误触")
+                }
+            } else {
+                _ = store.startCharge(source: "manual")
+                store.showToast("⚡ 已手动开始充电，3D 液态动画已启动")
+            }
+        } label: {
+            Text(isCharging ? "⏹ 结束本次充电" : "⚡ 手动开始计时（体验 3D 充电动画）")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background(btnBg)
+                .clipShape(RoundedRectangle(cornerRadius: btnCorner, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: btnCorner, style: .continuous)
+                        .stroke(btnStroke, lineWidth: btnStrokeW)
+                )
+        }
     }
 
     private var drainQuickStrip: some View {
