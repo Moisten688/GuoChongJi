@@ -236,12 +236,40 @@ final class ChargeStore: ObservableObject {
         theme.preset.isEvaStyle && (theme.lightPaperMode ?? true)
     }
 
+    /// 自动解析当前 3D 水晶电池应使用的液态色系（支持随角色自动切换：绫波丽冰蓝 / 明日香炽红 / 美里墨银 / 离电墨银）
+    var resolvedLiquidStyle: BatteryLiquidColorStyle {
+        let chosen = theme.batteryLiquidStyle ?? .autoByCharacter
+        if chosen != .autoByCharacter {
+            return chosen
+        }
+        guard state.activeSession != nil else {
+            return .mercury
+        }
+        switch currentMangaStage()?.group {
+        case "rei":    return .iceBlue
+        case "asuka":  return .rubyRed
+        case "misato": return .mercury
+        default:       return .emerald
+        }
+    }
+
     var activeAccentColor: Color {
-        switch theme.preset {
-        case .evaManga: return Color(red: 0.48, green: 0.24, blue: 0.92) // 初号机紫
-        case .evaAsuka: return Color(red: 0.88, green: 0.14, blue: 0.20) // 明日香二号机红
-        case .evaRei:   return Color(red: 0.06, green: 0.56, blue: 0.84) // 绫波丽零号机冰蓝
-        case .classic:  return Color(red: 0.086, green: 0.639, blue: 0.290)
+        switch resolvedLiquidStyle {
+        case .iceBlue:         return Color(red: 0.08, green: 0.58, blue: 0.85)
+        case .rubyRed:         return Color(red: 0.85, green: 0.15, blue: 0.22)
+        case .emerald:         return Color(red: 0.08, green: 0.66, blue: 0.42)
+        case .mercury:         return Color(red: 0.22, green: 0.25, blue: 0.30)
+        case .autoByCharacter: return Color(red: 0.08, green: 0.58, blue: 0.85)
+        }
+    }
+
+    func subTabWatermarkAsset(for tab: Int) -> String {
+        switch tab {
+        case 1: return "EvaStage24" // 掉电分析：柔和偏白明日香与真嗣
+        case 2: return "EvaStage22" // 电池体检：纯白底明日香
+        case 3: return "EvaStage13" // 统计日历：纯白底绫波丽
+        case 4: return "EvaStage50" // 设置：纯白底葛城美里
+        default: return currentMangaStage()?.id ?? "EvaStage63"
         }
     }
 
@@ -253,15 +281,16 @@ final class ChargeStore: ObservableObject {
     }
 
     private func loadSavedWallpapers() {
-        // 从 v1.4/v1.5 升级到 v1.6 时，自动迁移为纯净白纸单页 STAGE 扉页默认风格（仅执行一次）
-        if var existing = state.themeSettings, existing.lightPaperMode == nil {
+        // 从旧版升级到 v2.0 时，一次性迁移至纯白底人物 + 自动角色水晶电池配色
+        if var existing = state.themeSettings, existing.batteryLiquidStyle == nil {
             existing.lightPaperMode = true
             existing.layout = .single
             existing.showHalftoneAndLines = false
-            existing.backdropOpacity = 0.94
+            existing.backdropOpacity = 0.96
             existing.photoFilenames = []
             existing.activeSingleIndex = 0
             existing.pinnedStageId = nil
+            existing.batteryLiquidStyle = .autoByCharacter
             state.themeSettings = existing
             save()
         }
@@ -468,16 +497,13 @@ final class ChargeStore: ObservableObject {
             cancelPendingDisconnect()
             if state.activeSession == nil {
                 let (_, resumed) = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
-                if isAutoFullScreen3DEnabled {
-                    showFullScreen3D = true
-                }
                 if resumed {
-                    showToast("⚡ 检测到充电器短暂波动，已自动续接本次充电")
+                    showToast("检测到充电器短暂波动，已自动续接本次充电")
                 } else {
-                    showToast("⚡ 已接入充电器（\(liveBatteryPercent)%），自动开始计时")
+                    showToast("已接入充电器（\(liveBatteryPercent)%），自动开始计时")
                 }
             } else if hadPending {
-                showToast("⚡ 充电连接已稳定，继续计时")
+                showToast("充电连接已稳定，继续计时")
             }
         } else if liveBatteryState == .unplugged && state.activeSession != nil && (wasCharging || pendingDisconnectTask == nil) {
             // 关键修复：6 秒断充防抖，过滤多口快充头 PD 重协商 / 无线充瞬断 / 线材轻晃
@@ -591,14 +617,11 @@ final class ChargeStore: ObservableObject {
             let mode = modeParam.flatMap { ChargeMode(rawValue: $0) }
             let (_, resumedOrAlready) = startCharge(levelOverride: effectiveLevel, source: "shortcut", mode: mode)
             selectedTab = 0
-            if isAutoFullScreen3DEnabled {
-                showFullScreen3D = true
-            }
             if resumedOrAlready {
-                showToast("⚡ 已自动续接本次充电，持续计时中")
+                showToast("已自动续接本次充电，持续计时中")
             } else {
                 let lvlText = effectiveLevel.map { "（起始 \($0)%）" } ?? ""
-                showToast("⚡ 已开始充电\(lvlText)，实时计时中！")
+                showToast("已开始充电\(lvlText)，实时计时中")
             }
         } else if action == "disconnect" || action == "stop" {
             selectedTab = 0

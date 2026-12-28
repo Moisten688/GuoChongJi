@@ -7,61 +7,52 @@ struct GuoChongJiApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack(alignment: .top) {
-                TabView(selection: $store.selectedTab) {
-                    OverviewView(store: store)
-                        .tabItem {
-                            Label("概览", systemImage: "bolt.fill")
-                        }
-                        .tag(0)
-
-                    DrainAnalysisView(store: store)
-                        .tabItem {
-                            Label("掉电分析", systemImage: "chart.xyaxis.line")
-                        }
-                        .tag(1)
-
-                    BatteryHealthView(store: store)
-                        .tabItem {
-                            Label("电池体检", systemImage: "battery.100.bolt")
-                        }
-                        .tag(2)
-
-                    StatsView(store: store)
-                        .tabItem {
-                            Label("统计日历", systemImage: "chart.bar.fill")
-                        }
-                        .tag(3)
-
-                    AutomationView(store: store)
-                        .tabItem {
-                            Label("自动弹出", systemImage: "gearshape.fill")
-                        }
-                        .tag(4)
+            ZStack(alignment: .bottom) {
+                // 主页面容器（独立切换 5 大分页，完全避免 iOS 26 原生 TabBar 重叠冲突）
+                Group {
+                    switch store.selectedTab {
+                    case 0:
+                        OverviewView(store: store)
+                    case 1:
+                        DrainAnalysisView(store: store)
+                    case 2:
+                        BatteryHealthView(store: store)
+                    case 3:
+                        StatsView(store: store)
+                    default:
+                        AutomationView(store: store)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .tint(store.activeAccentColor)
 
+                // iOS 26 悬浮液态玻璃胶囊底栏
+                LiquidGlassTabBar(selectedTab: $store.selectedTab)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                    .zIndex(50)
+
+                // 顶部悬浮轻量 Toast 提示
                 if let msg = store.toastMessage {
-                    Text(msg)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(
-                            Capsule()
-                                .fill(Color.black.opacity(0.88))
-                                .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
-                        )
-                        .padding(.top, 10)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                        .zIndex(99)
+                    VStack {
+                        Text(msg)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(
+                                Capsule()
+                                    .fill(Color.black.opacity(0.86))
+                                    .shadow(color: .black.opacity(0.20), radius: 10, y: 4)
+                            )
+                            .padding(.top, 58)
+                        Spacer()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(99)
                 }
             }
             .onOpenURL { url in
                 store.handleIncomingURL(url)
-            }
-            .fullScreenCover(isPresented: $store.showFullScreen3D) {
-                FullScreenLiquidChargeView(store: store)
             }
             .sheet(isPresented: $store.showThemePicker) {
                 ThemePickerSheet(store: store)

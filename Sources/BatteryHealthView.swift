@@ -51,8 +51,7 @@ struct BatteryHealthView: View {
                         }
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frostedTabCard(cornerRadius: 18)
 
                     // 2. 硬件电压 / 温度 / 电流 / 寿命 10 项传感器面板
                     VStack(alignment: .leading, spacing: 10) {
@@ -83,8 +82,7 @@ struct BatteryHealthView: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frostedTabCard(cornerRadius: 18)
 
                     // 3. 一键导入 Apple Analytics 日志
                     VStack(alignment: .leading, spacing: 10) {
@@ -178,8 +176,7 @@ struct BatteryHealthView: View {
                         }
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frostedTabCard(cornerRadius: 18)
 
                     // 4. 机型与电池规格手动校准
                     VStack(alignment: .leading, spacing: 10) {
@@ -225,8 +222,7 @@ struct BatteryHealthView: View {
                         }
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frostedTabCard(cornerRadius: 18)
 
                     // 5. 充电习惯诊断与 24 小时时段分布图
                     VStack(alignment: .leading, spacing: 10) {
@@ -296,14 +292,14 @@ struct BatteryHealthView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frostedTabCard(cornerRadius: 18)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 96)
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("🔋 电池体检")
+            .background(AiryMangaTabBackground(assetName: store.subTabWatermarkAsset(for: 2)))
+            .navigationTitle("电池体检")
             .onAppear {
                 syncProfileFields()
             }

@@ -4,12 +4,15 @@ import SwiftUI
 struct StatsView: View {
     @ObservedObject var store: ChargeStore
 
-    @State private var rangeDays: Int = 7 // 7 | 30 | 0
+    @State private var rangeDays: Int = 1 // 1=今天 | 7=近7天 | 30=近30天 | 0=全部
     @State private var chartMode: Int = 0 // 0=时长, 1=次数
     @State private var calMonthDate: Date = Date()
     @State private var selectedDayKey: String = ChargeFormatters.dayKeyFormatter.string(from: Date())
 
     private var sinceDate: Date? {
+        if rangeDays == 1 {
+            return Calendar.current.startOfDay(for: Date())
+        }
         guard rangeDays > 0 else { return nil }
         return Calendar.current.date(byAdding: .day, value: -rangeDays, to: Date())
     }
@@ -27,22 +30,30 @@ struct StatsView: View {
         return NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    Picker("周期", selection: $rangeDays) {
-                        Text("近 7 天").tag(7)
-                        Text("近 30 天").tag(30)
-                        Text("全部统计").tag(0)
-                    }
-                    .pickerStyle(.segmented)
+                    // 周期汇总卡片（含原概况页的「今日」及本周/本月/全部汇总）
+                    VStack(spacing: 12) {
+                        Picker("周期", selection: $rangeDays) {
+                            Text("今天").tag(1)
+                            Text("近 7 天").tag(7)
+                            Text("近 30 天").tag(30)
+                            Text("全部").tag(0)
+                        }
+                        .pickerStyle(.segmented)
 
-                    // 6 KPI 网格
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        kpiCard("总充电次数", "\(sum.count) 次", .blue)
-                        kpiCard("总充电时长", ChargeFormatters.formatDurationCompact(sum.totalDurationSec), .green)
-                        kpiCard("估算充入总量", "\(sum.totalMah) mAh", .primary)
-                        kpiCard("平均充电功率", sum.avgWatts.map { String(format: "%.1f W", $0) } ?? "--", .orange)
-                        kpiCard("单次平均时长", ChargeFormatters.formatDurationCompact(sum.avgDurationSec), .primary)
-                        kpiCard("最长 / 等效循环", "\(ChargeFormatters.formatDurationCompact(sum.maxDurationSec)) · \(String(format: "%.2f", sum.equivCycles))次", .primary)
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            miniKpi("充电次数", "\(sum.count) 次", .primary)
+                            miniKpi("充电时长", ChargeFormatters.formatDurationCompact(sum.totalDurationSec), .green)
+                            miniKpi("估算充入", "\(sum.totalMah) mAh", .blue)
+                        }
+
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            miniKpi("平均功率", sum.avgWatts.map { String(format: "%.1f W", $0) } ?? "--", .orange)
+                            miniKpi("单次平均", ChargeFormatters.formatDurationCompact(sum.avgDurationSec), .primary)
+                            miniKpi("等效循环", String(format: "%.2f 次", sum.equivCycles), .primary)
+                        }
                     }
+                    .padding(14)
+                    .frostedTabCard()
 
                     // Apple 原生 Charts 每日趋势图
                     VStack(alignment: .leading, spacing: 10) {
@@ -76,11 +87,10 @@ struct StatsView: View {
                                 }
                             }
                         }
-                        .frame(height: 175)
+                        .frame(height: 168)
                     }
-                    .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(15)
+                    .frostedTabCard()
 
                     // 月度充电日历
                     VStack(alignment: .leading, spacing: 10) {
@@ -125,20 +135,25 @@ struct StatsView: View {
                             }
                         }
                     }
-                    .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(15)
+                    .frostedTabCard()
 
-                    // 完整历史列表
+                    // 完整历史充电记录（原概况页近期记录已完整归位）
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("历史充电记录 (\(filtered.count) 次)")
-                            .font(.subheadline.weight(.bold))
+                        HStack {
+                            Text("历史充电记录")
+                                .font(.subheadline.weight(.bold))
+                            Spacer()
+                            Text("共 \(filtered.count) 条")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         if filtered.isEmpty {
-                            Text("暂无历史记录")
+                            Text("当前时间范围暂无充电记录")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 20)
+                                .padding(.vertical, 18)
                         } else {
                             ForEach(filtered.prefix(60)) { s in
                                 SessionRowView(session: s, store: store)
@@ -146,34 +161,35 @@ struct StatsView: View {
                             }
                         }
                     }
-                    .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(15)
+                    .frostedTabCard()
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 96)
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("📊 统计与日历")
+            .background(AiryMangaTabBackground(assetName: store.subTabWatermarkAsset(for: 3)))
+            .navigationTitle("统计日历")
         }
     }
 
-    private func kpiCard(_ title: String, _ value: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private func miniKpi(_ title: String, _ value: String, _ color: Color) -> some View {
+        VStack(spacing: 3) {
             Text(value)
-                .font(.headline.weight(.bold))
+                .font(.subheadline.weight(.heavy))
                 .monospacedDigit()
                 .foregroundStyle(color)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
+            Text(title)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 9)
+        .padding(.horizontal, 6)
+        .background(Color(.tertiarySystemGroupedBackground).opacity(0.65))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func shiftCalendarMonth(_ delta: Int) {
@@ -193,7 +209,7 @@ struct StatsView: View {
         let comps = cal.dateComponents([.year, .month], from: calMonthDate)
         let firstDay = cal.date(from: comps) ?? calMonthDate
         let range = cal.range(of: .day, in: .month, for: firstDay) ?? 1..<31
-        let firstWeekday = cal.component(.weekday, from: firstDay) - 1 // 0=周日
+        let firstWeekday = cal.component(.weekday, from: firstDay) - 1
         let monthPrefix = ChargeFormatters.monthKeyFormatter.string(from: firstDay)
         let todayKey = ChargeFormatters.dayKeyFormatter.string(from: Date())
 
@@ -226,6 +242,7 @@ struct StatsView: View {
                     let info = map[ds]
                     let isSel = ds == selectedDayKey
                     let isToday = ds == todayKey
+                    let cellBg: Color = isSel ? Color.black : (isToday ? Color.green.opacity(0.16) : ((info?.count ?? 0) > 0 ? Color.green.opacity(0.08) : Color.clear))
 
                     Button {
                         selectedDayKey = ds
@@ -245,10 +262,7 @@ struct StatsView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(isSel ? Color.green : (isToday ? Color.green.opacity(0.14) : Color.clear))
-                        )
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(cellBg))
                         .foregroundStyle(isSel ? .white : .primary)
                     }
                     .buttonStyle(.plain)

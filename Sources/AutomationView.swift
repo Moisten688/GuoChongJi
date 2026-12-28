@@ -71,8 +71,7 @@ struct AutomationView: View {
                         }
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frostedTabCard(cornerRadius: 18)
 
                     // 2. 原生 App 专属极简快捷指令配置（只需 1 个动作，绝不跳 Safari！）
                     VStack(alignment: .leading, spacing: 12) {
@@ -117,19 +116,12 @@ struct AutomationView: View {
                         .foregroundStyle(.secondary)
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frostedTabCard(cornerRadius: 18)
 
                     // 3. 偏好设置与防抖
                     VStack(alignment: .leading, spacing: 10) {
                         Text("偏好设置与防抖")
                             .font(.subheadline.weight(.bold))
-
-                        Toggle("插线充电自动进入全屏 3D 液态电池动画", isOn: Binding(
-                            get: { store.isAutoFullScreen3DEnabled },
-                            set: { store.setAutoFullScreen3D($0) }
-                        ))
-                        .font(.footnote)
 
                         Toggle("充电短断连防抖与自动续接（90秒内重连自动合并）", isOn: Binding(
                             get: { store.isAntiFlickerEnabled },
@@ -148,15 +140,7 @@ struct AutomationView: View {
                         Button {
                             store.showThemePicker = true
                         } label: {
-                            actionRowLabel("🎨 EVA 黑白漫画扉页画廊（9 张原画 · \(store.theme.preset.title)）")
-                        }
-
-                        Divider()
-
-                        Button {
-                            store.showFullScreen3D = true
-                        } label: {
-                            actionRowLabel("✨ 立即预览全屏 3D 立体液态电池")
+                            actionRowLabel("扉页画廊与 3D 电池配色（\(store.theme.preset.title)）")
                         }
 
                         Divider()
@@ -164,7 +148,7 @@ struct AutomationView: View {
                         Button {
                             _ = store.mergeShortFragmentedSessions()
                         } label: {
-                            actionRowLabel("🔗 一键合并已有历史短断连碎片记录")
+                            actionRowLabel("一键合并已有历史短断连碎片记录")
                         }
 
                         Divider()
@@ -186,8 +170,7 @@ struct AutomationView: View {
                         }
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frostedTabCard(cornerRadius: 18)
 
                     // 3. 本地数据导出与备份
                     VStack(alignment: .leading, spacing: 10) {
@@ -247,14 +230,14 @@ struct AutomationView: View {
                         }
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frostedTabCard(cornerRadius: 18)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 96)
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("⚙️ 自动弹出与备份")
+            .background(AiryMangaTabBackground(assetName: store.subTabWatermarkAsset(for: 4)))
+            .navigationTitle("设置")
             .alert("确定清空全部充电记录？", isPresented: $showClearConfirm) {
                 Button("取消", role: .cancel) {}
                 Button("确定清空", role: .destructive) {

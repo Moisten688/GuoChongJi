@@ -18,50 +18,48 @@ struct DrainAnalysisView: View {
                     dischargeHistoryCard
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 96)
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("📉 掉电分析")
+            .background(AiryMangaTabBackground(assetName: store.subTabWatermarkAsset(for: 1)))
+            .navigationTitle("掉电分析")
         }
     }
 
-    // MARK: - 1. 实时掉电与双阶段续航预测看板
+    // MARK: - 1. 实时掉电与双阶段续航预测看板（极简透白磨砂卡片，匹配偏白动漫底纹）
     private var liveDrainCard: some View {
         let live = store.liveDrainStatus()
         let today = store.todayDrainSummary
+        let isHot = store.liveThermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        let thermalBg: Color = isHot ? Color.red.opacity(0.14) : Color.black.opacity(0.06)
+        let thermalFg: Color = isHot ? Color.red : Color.secondary
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 11) {
             HStack {
-                if store.state.activeSession != nil {
-                    Text("⚡ 正在充电 · 拔线后自动监测掉电")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.92))
-                } else {
-                    Text("📉 离电使用中 · 实时掉电监测")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.92))
-                }
+                Text(store.state.activeSession != nil ? "正在充电 · 拔线后自动监测掉电" : "本轮离电续航")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.primary)
                 Spacer()
                 HStack(spacing: 6) {
-                    Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
+                    Text(ChargeFormatters.thermalLabel(store.liveThermalState))
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(store.liveThermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? Color.red.opacity(0.45) : Color.white.opacity(0.18))
-                        .foregroundStyle(.white)
+                        .background(thermalBg)
+                        .foregroundStyle(thermalFg)
                         .clipShape(Capsule())
 
                     Button {
                         store.refreshDeviceSensors(sampleSource: "manual")
                         store.recordBatterySample(source: "manual", force: true)
-                        store.showToast("📍 已打点记录当前电量：\(store.liveBatteryPercent)%")
+                        store.showToast("已打点记录当前电量：\(store.liveBatteryPercent)%")
                     } label: {
-                        Text("📍 打点")
+                        Text("打点")
                             .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 9)
+                            .padding(.horizontal, 10)
                             .padding(.vertical, 4)
-                            .background(.white.opacity(0.24))
-                            .foregroundStyle(.white)
+                            .background(Color.primary.opacity(0.08))
+                            .foregroundStyle(.primary)
                             .clipShape(Capsule())
                     }
                 }
@@ -71,51 +69,53 @@ struct DrainAnalysisView: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("-\(live.dropPercent)%")
-                            .font(.system(size: 42, weight: .heavy, design: .rounded))
+                            .font(.system(size: 38, weight: .heavy, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.blue)
                         Text("本轮已掉电（\(live.startLevel)% → \(live.currentLevel)%）")
                             .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.84))
+                            .foregroundStyle(.secondary)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 3) {
                         Text(ChargeFormatters.formatDurationCompact(live.elapsedSec))
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .font(.system(size: 21, weight: .bold, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
-                        Text("已离电 · 耗电 \(live.drainedMah)mAh (\(String(format: "%.2fWh", live.drainedWh)))")
+                            .foregroundStyle(.primary)
+                        Text("已离电 · \(live.drainedMah)mAh (\(String(format: "%.2fWh", live.drainedWh)))")
                             .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.84))
+                            .foregroundStyle(.secondary)
                     }
                 }
 
                 if live.isWarmOrHot {
-                    Text("🔥 检测到当前机身偏热，高温会明显加快掉电，建议暂歇或散热")
+                    Text("检测到当前机身偏热，高温会明显加快掉电，建议暂歇或散热")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.red)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.red.opacity(0.38))
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(Color.red.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else if let diff = live.rateVsBaselinePct, abs(diff) >= 8 {
                     let isSaving = diff < 0
+                    let badgeFg: Color = isSaving ? .green : .orange
+                    let badgeBg: Color = isSaving ? Color.green.opacity(0.11) : Color.orange.opacity(0.11)
                     Text(isSaving
-                         ? "🌿 本轮比你近 7 天平时省电 \(abs(diff))%，续航表现很稳"
-                         : "⚡ 本轮掉电比平时偏快 \(diff)%，可能处于高亮度/5G/高负载状态")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.94))
+                         ? "本轮比近 7 天平时省电 \(abs(diff))%，续航表现很稳"
+                         : "本轮掉电比平时偏快 \(diff)%，可能处于高亮度/5G/高负载状态")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(badgeFg)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.white.opacity(0.15))
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(badgeBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
 
                 HStack(spacing: 8) {
                     drainPill(
-                        title: live.isHistoricalRateEstimate ? "参考掉电速" : "本轮掉电速",
+                        title: live.isHistoricalRateEstimate ? "参考掉电速" : "掉电速率",
                         value: live.drainRatePerHour.map { String(format: "%.1f%%/时", $0) } ?? "采样中"
                     )
                     drainPill(
@@ -126,7 +126,7 @@ struct DrainAnalysisView: View {
                         sub: live.currentLevel > 20 ? live.eta20TimeText : nil
                     )
                     drainPill(
-                        title: "预计耗尽",
+                        title: "满电估算",
                         value: live.estRemainingHours.map { String(format: "%.1fh", $0) } ?? "--",
                         sub: live.estEmptyTimeText
                     )
@@ -143,15 +143,7 @@ struct DrainAnalysisView: View {
             }
         }
         .padding(16)
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.08, green: 0.22, blue: 0.52), Color(red: 0.13, green: 0.37, blue: 0.82), Color(red: 0.04, green: 0.56, blue: 0.76)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: Color.blue.opacity(0.18), radius: 12, y: 5)
+        .frostedTabCard(cornerRadius: 20)
     }
 
     private func drainPill(title: String, value: String, sub: String? = nil) -> some View {
@@ -159,20 +151,20 @@ struct DrainAnalysisView: View {
             Text(value)
                 .font(.caption.weight(.bold))
                 .monospacedDigit()
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text(sub != nil ? "\(title) · \(sub!)" : title)
                 .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 7)
-        .padding(.horizontal, 4)
-        .background(.white.opacity(0.16))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .background(Color(.tertiarySystemGroupedBackground).opacity(0.65))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: - 2. 仿「设置 → 电池」电量升降曲线 & 近 7 天掉电趋势
@@ -327,8 +319,7 @@ struct DrainAnalysisView: View {
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frostedTabCard(cornerRadius: 18)
     }
 
     private func pointColor(_ pt: BatterySample) -> Color {
@@ -412,8 +403,7 @@ struct DrainAnalysisView: View {
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frostedTabCard(cornerRadius: 18)
     }
 
     // MARK: - 4. 续航深度诊断 + 高/中/低电量区掉电速度对比
@@ -483,8 +473,7 @@ struct DrainAnalysisView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frostedTabCard(cornerRadius: 18)
     }
 
     private func kpiBox(title: String, value: String, color: Color) -> some View {
@@ -534,8 +523,7 @@ struct DrainAnalysisView: View {
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frostedTabCard(cornerRadius: 18)
     }
 
     private func dischargeRow(_ d: DischargeSession) -> some View {
