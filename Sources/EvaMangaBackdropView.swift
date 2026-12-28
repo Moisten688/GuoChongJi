@@ -9,32 +9,41 @@ struct EvaMangaStageBadge: View {
     var compact: Bool = false
 
     var body: some View {
-        HStack(spacing: compact ? 5 : 7) {
+        let spacing: CGFloat = compact ? 5 : 7
+        let codeSize: CGFloat = compact ? 10 : 12
+        let titleSize: CGFloat = compact ? 12 : 15
+        let codeHPad: CGFloat = compact ? 4 : 6
+        let codeVPad: CGFloat = compact ? 1.5 : 2.5
+        let codeStrokeW: CGFloat = compact ? 1.4 : 1.8
+        let boxHPad: CGFloat = compact ? 6 : 8
+        let boxVPad: CGFloat = compact ? 3.5 : 5
+
+        let inkColor: Color = lightPaperMode ? Color.black : Color.white
+        let codeFill: Color = lightPaperMode ? Color.white : Color.black
+        let outerFill: Color = lightPaperMode ? Color.white.opacity(0.92) : Color.black.opacity(0.76)
+        let outerStroke: Color = lightPaperMode ? Color.black.opacity(0.88) : Color.white.opacity(0.45)
+        let shadowColor: Color = Color.black.opacity(lightPaperMode ? 0.16 : 0.45)
+
+        return HStack(spacing: spacing) {
             Text(stageCode)
-                .font(.system(size: compact ? 10 : 12, weight: .black, design: .monospaced))
+                .font(.system(size: codeSize, weight: .black, design: .monospaced))
                 .tracking(-0.3)
-                .foregroundStyle(lightPaperMode ? Color.black : Color.white)
-                .padding(.horizontal, compact ? 4 : 6)
-                .padding(.vertical, compact ? 1.5 : 2.5)
-                .background(lightPaperMode ? Color.white : Color.black)
-                .overlay(
-                    Rectangle()
-                        .stroke(lightPaperMode ? Color.black : Color.white, lineWidth: compact ? 1.4 : 1.8)
-                )
+                .foregroundStyle(inkColor)
+                .padding(.horizontal, codeHPad)
+                .padding(.vertical, codeVPad)
+                .background(codeFill)
+                .overlay(Rectangle().stroke(inkColor, lineWidth: codeStrokeW))
 
             Text(title)
-                .font(.system(size: compact ? 12 : 15, weight: .bold, design: .serif))
-                .foregroundStyle(lightPaperMode ? Color.black : Color.white)
+                .font(.system(size: titleSize, weight: .bold, design: .serif))
+                .foregroundStyle(inkColor)
                 .lineLimit(1)
         }
-        .padding(.horizontal, compact ? 6 : 8)
-        .padding(.vertical, compact ? 3.5 : 5)
-        .background(lightPaperMode ? Color.white.opacity(0.92) : Color.black.opacity(0.76))
-        .overlay(
-            Rectangle()
-                .stroke(lightPaperMode ? Color.black.opacity(0.88) : Color.white.opacity(0.45), lineWidth: 1.2)
-        )
-        .shadow(color: Color.black.opacity(lightPaperMode ? 0.16 : 0.45), radius: 0, x: 2, y: 2)
+        .padding(.horizontal, boxHPad)
+        .padding(.vertical, boxVPad)
+        .background(outerFill)
+        .overlay(Rectangle().stroke(outerStroke, lineWidth: 1.2))
+        .shadow(color: shadowColor, radius: 0, x: 2, y: 2)
     }
 }
 
