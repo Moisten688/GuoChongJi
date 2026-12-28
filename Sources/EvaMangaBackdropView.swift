@@ -92,24 +92,24 @@ struct EvaMangaBackdropView: View {
                     if isFullScreen {
                         // 全屏模式仅在极顶/极底保留轻微纸面过渡，中间 80% 完全清晰展示原画！
                         LinearGradient(
-                            stops: [
+                            gradient: Gradient(stops: [
                                 .init(color: Color.white.opacity(0.42), location: 0.0),
                                 .init(color: Color.white.opacity(0.04), location: 0.18),
                                 .init(color: Color.clear, location: 0.50),
                                 .init(color: Color.white.opacity(0.06), location: 0.80),
                                 .init(color: Color.white.opacity(0.50), location: 1.0)
-                            ],
+                            ]),
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     } else {
                         // 首页卡片：左侧微微柔白承托 3D 电池，右侧完全锐利展示明日香/绫波丽人物！
                         LinearGradient(
-                            stops: [
+                            gradient: Gradient(stops: [
                                 .init(color: Color.white.opacity(0.36), location: 0.0),
                                 .init(color: Color.white.opacity(0.14), location: 0.48),
                                 .init(color: Color.white.opacity(0.04), location: 1.0)
-                            ],
+                            ]),
                             startPoint: .leading,
                             endPoint: .trailing
                         )

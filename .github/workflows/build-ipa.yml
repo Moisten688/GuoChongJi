@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   build-ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -32,7 +32,8 @@ jobs:
 
       - name: Build unsigned iOS app
         run: |
-          xcodebuild \
+          set -o pipefail
+          if ! xcodebuild \
             -project GuoChongJi.xcodeproj \
             -scheme GuoChongJi \
             -configuration Release \
@@ -43,7 +44,13 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            build
+            build 2>&1 | tee /tmp/xcodebuild.log; then
+            echo "### Xcode Build Errors" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -E "error:|BUILD FAILED" /tmp/xcodebuild.log | head -n 40 >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Package GuoChongJi.ipa
         run: |

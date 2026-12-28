@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct OverviewView: View {
     @ObservedObject var store: ChargeStore
@@ -132,7 +133,9 @@ struct OverviewView: View {
             heroActionButton(isCharging: isCharging, useMangaBg: useMangaBg, isLightPaper: isLightPaper)
         }
         .padding(16)
-        .background(heroCardBackground(theme: theme, images: backdropImages, isCharging: isCharging, useMangaBg: useMangaBg, isLightPaper: isLightPaper))
+        .background {
+            heroCardBackground(theme: theme, images: backdropImages, isCharging: isCharging, useMangaBg: useMangaBg, isLightPaper: isLightPaper)
+        }
         .clipShape(RoundedRectangle(cornerRadius: cardCorner, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: cardCorner, style: .continuous)
