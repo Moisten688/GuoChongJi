@@ -489,19 +489,20 @@ struct LiquidBattery3DView: View {
             )
         }
 
-        // 5. 外部金属/玻璃双重描边
+        // 5. 外部墨线轮廓 + 金属/玻璃双重描边（在白纸漫画扉页上也立体锐利）
+        ctx.stroke(bodyPath, with: .color(Color.black.opacity(0.42)), lineWidth: 3.0)
         ctx.stroke(
             bodyPath,
             with: .linearGradient(
                 Gradient(colors: [
-                    Color.white.opacity(0.62),
-                    palette.glow.opacity(isCharging ? 0.55 : 0.28),
-                    Color.white.opacity(0.28)
+                    Color.white.opacity(0.75),
+                    palette.glow.opacity(isCharging ? 0.62 : 0.32),
+                    Color.white.opacity(0.36)
                 ]),
                 startPoint: CGPoint(x: bodyRect.minX, y: bodyRect.minY),
                 endPoint: CGPoint(x: bodyRect.maxX, y: bodyRect.maxY)
             ),
-            lineWidth: 2.0
+            lineWidth: 1.8
         )
     }
 
@@ -526,7 +527,7 @@ struct LiquidBattery3DView: View {
     }
 }
 
-/// 全屏沉浸式 3D 液态充电动画展示页（集成 EVA 黑白漫画背景 + 明日香/绫波丽壁纸墙 + 手指 3D 旋转）
+/// 全屏沉浸式 3D 液态充电动画展示页（集成 9 张贞本义行 EVA 黑白漫画扉页 + 翻页切换 + 手指 3D 旋转）
 struct FullScreenLiquidChargeView: View {
     @ObservedObject var store: ChargeStore
     @Environment(\.dismiss) private var dismiss
@@ -538,7 +539,10 @@ struct FullScreenLiquidChargeView: View {
         let isCharging = active != nil
         let theme = store.theme
         let backdropImages = store.activeBackdropImages()
-        let useMangaBg = theme.preset.isEvaStyle || !backdropImages.isEmpty
+        let useMangaBg = theme.preset.isEvaStyle && !backdropImages.isEmpty
+        let isLightPaper = store.isLightMangaPaper && useMangaBg
+        let currentStage = store.currentMangaStage()
+        let pos = store.currentMangaStagePosition()
 
         ZStack {
             if useMangaBg {
@@ -546,7 +550,8 @@ struct FullScreenLiquidChargeView: View {
                     theme: theme,
                     images: backdropImages,
                     isCharging: isCharging,
-                    isFullScreen: true
+                    isFullScreen: true,
+                    lightPaperMode: isLightPaper
                 )
                 .ignoresSafeArea()
             } else {
@@ -560,54 +565,65 @@ struct FullScreenLiquidChargeView: View {
                 .ignoresSafeArea()
             }
 
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
+                // 顶部漫画扉页标题栏
                 HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
+                    if useMangaBg, let st = currentStage {
+                        EvaMangaStageBadge(
+                            stageCode: st.stageCode,
+                            title: st.title,
+                            lightPaperMode: isLightPaper,
+                            compact: false
+                        )
+                    } else {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(store.displayDeviceName)
                                 .font(.subheadline.weight(.bold))
                                 .foregroundStyle(.white.opacity(0.95))
-                            if theme.preset.isEvaStyle {
-                                Text(theme.preset.shortCode)
-                                    .font(.system(size: 9, weight: .black, design: .monospaced))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(store.activeAccentColor.opacity(0.75))
-                                    .foregroundStyle(.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                            }
+                            Text(isCharging ? "⚡ 正在充电 · 3D 液态监测" : "🔋 3D 液态电池预览")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.75))
                         }
-                        Text(isCharging ? "⚡ EXTERNAL POWER // 3D 液态供电监测" : "🔋 INTERNAL BATTERY // 3D 液态预览")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.72))
                     }
+
                     Spacer()
+
                     Button {
                         showLocalThemeSheet = true
                     } label: {
-                        Text("🎨 主题")
+                        Text("🎨 扉页")
                             .font(.caption.weight(.bold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(.black.opacity(0.45))
-                            .foregroundStyle(.white)
-                            .clipShape(Capsule())
-                            .overlay(Capsule().stroke(.white.opacity(0.35), lineWidth: 1))
+                            .background(isLightPaper ? Color.white.opacity(0.92) : Color.black.opacity(0.50))
+                            .foregroundStyle(isLightPaper ? Color.black : Color.white)
+                            .overlay(
+                                Rectangle()
+                                    .stroke(isLightPaper ? Color.black : Color.white.opacity(0.4), lineWidth: 1.4)
+                            )
+                            .shadow(color: Color.black.opacity(isLightPaper ? 0.16 : 0.35), radius: 0, x: 2, y: 2)
                     }
+
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.white.opacity(0.82))
+                        Image(systemName: "xmark")
+                            .font(.subheadline.weight(.black))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(isLightPaper ? Color.black : Color.black.opacity(0.55))
+                            .overlay(
+                                Rectangle()
+                                    .stroke(isLightPaper ? Color.black : Color.white.opacity(0.4), lineWidth: 1.4)
+                            )
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 18)
                 .padding(.top, 14)
 
                 Spacer()
 
-                // 超大 3D 立体液态玻璃电池（支持手指自由 3D 倾斜 + 实时两位小数跳动）
+                // 超大 3D 立体液态玻璃电池（支持手指自由 3D 倾斜 + 实时两位小数递增）
                 LiquidBattery3DView(
                     level: store.liveBatteryPercent,
                     isCharging: isCharging,
@@ -620,62 +636,125 @@ struct FullScreenLiquidChargeView: View {
                 )
                 .frame(width: 210, height: 345)
 
-                Text(isCharging ? "手指拖动可 3D 旋转 · 整数为系统真值，小数按实时速率平滑递增" : "手指按住电池拖动可 3D 倾斜观察液态流动")
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.68))
+                Text(isCharging ? "手指拖动可 3D 旋转 · 整数为系统真值，小数按实时速率递增" : "手指按住电池拖动可 3D 倾斜观察液态流动")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(isLightPaper ? Color.black.opacity(0.82) : Color.white.opacity(0.76))
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 4)
-                    .background(.black.opacity(0.32))
-                    .clipShape(Capsule())
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(isLightPaper ? Color.white.opacity(0.86) : Color.black.opacity(0.42))
+                    .overlay(
+                        Rectangle()
+                            .stroke(isLightPaper ? Color.black.opacity(0.75) : Color.white.opacity(0.22), lineWidth: 1.1)
+                    )
 
                 VStack(spacing: 8) {
                     if isCharging {
                         Text(ChargeFormatters.formatClock(liveEst?.elapsedSec ?? 0))
-                            .font(.system(size: 36, weight: .bold, design: .rounded))
+                            .font(.system(size: 34, weight: .black, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.7), radius: 6, y: 2)
+                            .foregroundStyle(isLightPaper ? Color.black : Color.white)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 6)
+                            .background(isLightPaper ? Color.white.opacity(0.90) : Color.black.opacity(0.52))
+                            .overlay(
+                                Rectangle()
+                                    .stroke(isLightPaper ? Color.black : Color.white.opacity(0.35), lineWidth: 1.8)
+                            )
+                            .shadow(color: Color.black.opacity(isLightPaper ? 0.18 : 0.45), radius: 0, x: 3, y: 3)
 
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
                             if let s = active?.startLevel {
-                                statChip("起始 \(s)%")
+                                statChip("起始 \(s)%", isLightPaper: isLightPaper)
                             }
                             if let mah = liveEst?.estMahAdded {
-                                statChip("+\(mah)mAh")
+                                statChip("+\(mah)mAh", isLightPaper: isLightPaper)
                             }
                             if let eta80 = liveEst?.eta80Text {
-                                statChip("80% \(eta80)")
+                                statChip("80% \(eta80)", isLightPaper: isLightPaper)
                             } else if let eta100 = liveEst?.eta100Text {
-                                statChip("充满 \(eta100)")
+                                statChip("充满 \(eta100)", isLightPaper: isLightPaper)
                             }
-                            statChip("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
+                            statChip("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))", isLightPaper: isLightPaper)
                         }
                     } else if let drain = store.liveDrainStatus() {
                         Text("本轮已离电 \(ChargeFormatters.formatDurationCompact(drain.elapsedSec)) · 掉电 -\(drain.dropPercent)%")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.92))
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(isLightPaper ? Color.black : Color.white.opacity(0.92))
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(.black.opacity(0.45))
-                            .clipShape(Capsule())
+                            .padding(.vertical, 6)
+                            .background(isLightPaper ? Color.white.opacity(0.90) : Color.black.opacity(0.50))
+                            .overlay(
+                                Rectangle()
+                                    .stroke(isLightPaper ? Color.black : Color.white.opacity(0.32), lineWidth: 1.4)
+                            )
                     }
                 }
                 .padding(.horizontal, 16)
 
                 Spacer()
 
-                Button {
-                    dismiss()
-                } label: {
-                    Text("返回主界面")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 11)
-                        .background(.black.opacity(0.55))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(.white.opacity(0.3), lineWidth: 1))
+                // 底部：漫画扉页上一页/下一页切换 + 返回主界面
+                HStack(spacing: 10) {
+                    if useMangaBg && pos.total > 1 {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                store.stepMangaStage(by: -1)
+                            }
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.footnote.weight(.black))
+                                .foregroundStyle(isLightPaper ? Color.black : Color.white)
+                                .frame(width: 40, height: 40)
+                                .background(isLightPaper ? Color.white.opacity(0.92) : Color.black.opacity(0.55))
+                                .overlay(
+                                    Rectangle()
+                                        .stroke(isLightPaper ? Color.black : Color.white.opacity(0.38), lineWidth: 1.5)
+                                )
+                        }
+
+                        Text("\(pos.index)/\(pos.total)")
+                            .font(.system(size: 12, weight: .black, design: .monospaced))
+                            .foregroundStyle(isLightPaper ? Color.black : Color.white)
+                            .padding(.horizontal, 10)
+                            .frame(height: 40)
+                            .background(isLightPaper ? Color.white.opacity(0.92) : Color.black.opacity(0.55))
+                            .overlay(
+                                Rectangle()
+                                    .stroke(isLightPaper ? Color.black : Color.white.opacity(0.38), lineWidth: 1.5)
+                            )
+
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                store.stepMangaStage(by: 1)
+                            }
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.black))
+                                .foregroundStyle(isLightPaper ? Color.black : Color.white)
+                                .frame(width: 40, height: 40)
+                                .background(isLightPaper ? Color.white.opacity(0.92) : Color.black.opacity(0.55))
+                                .overlay(
+                                    Rectangle()
+                                        .stroke(isLightPaper ? Color.black : Color.white.opacity(0.38), lineWidth: 1.5)
+                                )
+                        }
+                    }
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("返回主界面")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 24)
+                            .frame(height: 40)
+                            .background(isLightPaper ? Color.black : Color.black.opacity(0.62))
+                            .overlay(
+                                Rectangle()
+                                    .stroke(isLightPaper ? store.activeAccentColor : Color.white.opacity(0.35), lineWidth: 1.5)
+                            )
+                    }
                 }
                 .padding(.bottom, 22)
             }
@@ -691,14 +770,16 @@ struct FullScreenLiquidChargeView: View {
         }
     }
 
-    private func statChip(_ text: String) -> some View {
+    private func statChip(_ text: String, isLightPaper: Bool) -> some View {
         Text(text)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.95))
-            .padding(.horizontal, 10)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(isLightPaper ? Color.black : Color.white.opacity(0.95))
+            .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(.black.opacity(0.48))
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.8))
+            .background(isLightPaper ? Color.white.opacity(0.90) : Color.black.opacity(0.52))
+            .overlay(
+                Rectangle()
+                    .stroke(isLightPaper ? Color.black.opacity(0.85) : Color.white.opacity(0.28), lineWidth: 1.2)
+            )
     }
 }

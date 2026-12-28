@@ -148,7 +148,7 @@ struct AutomationView: View {
                         Button {
                             store.showThemePicker = true
                         } label: {
-                            actionRowLabel("🎨 EVA 黑白漫画主题与明日香/绫波丽壁纸墙（\(store.theme.preset.title)）")
+                            actionRowLabel("🎨 EVA 黑白漫画扉页画廊（9 张原画 · \(store.theme.preset.title)）")
                         }
 
                         Divider()

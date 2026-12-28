@@ -364,6 +364,35 @@ struct DrainDiagnostics {
     let tips: [String]
 }
 
+struct EvaMangaStage: Identifiable, Hashable {
+    let id: String        // Assets.xcassets 名称
+    let stageCode: String // 如 "STAGE.22"
+    let title: String     // 如 "明日香攻擊"
+    let character: String // "明日香" / "绫波丽" / "葛城美里"
+    let group: String     // "asuka" / "rei" / "misato"
+
+    static let all: [EvaMangaStage] = [
+        EvaMangaStage(id: "EvaStage22", stageCode: "STAGE.22", title: "明日香攻擊", character: "明日香", group: "asuka"),
+        EvaMangaStage(id: "EvaStage13", stageCode: "STAGE.13", title: "白色傷痕", character: "绫波丽", group: "rei"),
+        EvaMangaStage(id: "EvaStage36", stageCode: "STAGE.36", title: "告白", character: "明日香", group: "asuka"),
+        EvaMangaStage(id: "EvaStage49", stageCode: "STAGE.49", title: "…Kiss.", character: "绫波丽", group: "rei"),
+        EvaMangaStage(id: "EvaStage57", stageCode: "STAGE.57", title: "第五適任者", character: "明日香", group: "asuka"),
+        EvaMangaStage(id: "EvaStage63", stageCode: "STAGE.63", title: "應戰", character: "绫波丽", group: "rei"),
+        EvaMangaStage(id: "EvaStage24", stageCode: "STAGE.24", title: "不協和音", character: "明日香", group: "asuka"),
+        EvaMangaStage(id: "EvaStage64", stageCode: "STAGE.64", title: "涙", character: "绫波丽", group: "rei"),
+        EvaMangaStage(id: "EvaStage50", stageCode: "STAGE.50", title: "到我心裏…", character: "葛城美里", group: "misato")
+    ]
+
+    static func stages(for preset: AppThemePreset) -> [EvaMangaStage] {
+        switch preset {
+        case .evaManga: return all
+        case .evaAsuka: return all.filter { $0.group == "asuka" }
+        case .evaRei:   return all.filter { $0.group == "rei" }
+        case .classic:  return []
+        }
+    }
+}
+
 enum AppThemePreset: String, Codable, CaseIterable, Identifiable {
     case evaManga
     case evaAsuka
@@ -374,7 +403,7 @@ enum AppThemePreset: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .evaManga: return "初号机 01 · 黑白漫画"
+        case .evaManga: return "全员经典 · 9页扉页"
         case .evaAsuka: return "明日香 02 · 炽红漫画"
         case .evaRei:   return "绫波丽 00 · 冰蓝漫画"
         case .classic:  return "经典翡翠 · 简约科技"
@@ -383,9 +412,9 @@ enum AppThemePreset: String, Codable, CaseIterable, Identifiable {
 
     var shortCode: String {
         switch self {
-        case .evaManga: return "EVA-01 // TEST TYPE"
-        case .evaAsuka: return "EVA-02 // ASUKA"
-        case .evaRei:   return "EVA-00 // REI"
+        case .evaManga: return "EVA // MANGA EDITION"
+        case .evaAsuka: return "STAGE // ASUKA 02"
+        case .evaRei:   return "STAGE // REI 00"
         case .classic:  return "POWER MONITOR"
         }
     }
@@ -396,15 +425,15 @@ enum AppThemePreset: String, Codable, CaseIterable, Identifiable {
 }
 
 enum MangaBackdropLayout: String, Codable, CaseIterable, Identifiable {
-    case collage
     case single
+    case collage
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .collage: return "多格漫画拼贴"
-        case .single:  return "单张全幅轮播"
+        case .single:  return "完整单页扉页"
+        case .collage: return "多格日漫分镜"
         }
     }
 }
@@ -412,11 +441,13 @@ enum MangaBackdropLayout: String, Codable, CaseIterable, Identifiable {
 struct ThemeSettings: Codable, Equatable {
     var preset: AppThemePreset = .evaManga
     var mangaFilterEnabled: Bool = true
-    var showHalftoneAndLines: Bool = true
-    var layout: MangaBackdropLayout = .collage
-    var backdropOpacity: Double = 0.72
+    var showHalftoneAndLines: Bool = false
+    var layout: MangaBackdropLayout = .single
+    var backdropOpacity: Double = 0.94
     var photoFilenames: [String] = []
     var activeSingleIndex: Int = 0
+    var lightPaperMode: Bool? = true
+    var pinnedStageId: String? = nil
 }
 
 struct PersistedState: Codable {

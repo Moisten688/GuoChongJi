@@ -1,287 +1,264 @@
 import SwiftUI
 import UIKit
 
-/// EVA 黑白漫画风主题背景引擎：
-/// - 支持 0 张图时渲染原生高对比日漫分格 + 网点 + 速度线 + 六边形力场网格 + 警戒斜条
-/// - 支持 1~8 张自定义相册图片（如明日香/绫波丽）自动组成斜切日漫多格拼贴或单张轮播
+/// 严格还原贞本义行 EVA 漫画扉页风格的 `[STAGE.22] 明日香攻擊` 章节徽章组件
+struct EvaMangaStageBadge: View {
+    let stageCode: String
+    let title: String
+    var lightPaperMode: Bool = true
+    var compact: Bool = false
+
+    var body: some View {
+        HStack(spacing: compact ? 5 : 7) {
+            Text(stageCode)
+                .font(.system(size: compact ? 10 : 12, weight: .black, design: .monospaced))
+                .tracking(-0.3)
+                .foregroundStyle(lightPaperMode ? Color.black : Color.white)
+                .padding(.horizontal, compact ? 4 : 6)
+                .padding(.vertical, compact ? 1.5 : 2.5)
+                .background(lightPaperMode ? Color.white : Color.black)
+                .overlay(
+                    Rectangle()
+                        .stroke(lightPaperMode ? Color.black : Color.white, lineWidth: compact ? 1.4 : 1.8)
+                )
+
+            Text(title)
+                .font(.system(size: compact ? 12 : 15, weight: .bold, design: .serif))
+                .foregroundStyle(lightPaperMode ? Color.black : Color.white)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, compact ? 6 : 8)
+        .padding(.vertical, compact ? 3.5 : 5)
+        .background(lightPaperMode ? Color.white.opacity(0.92) : Color.black.opacity(0.76))
+        .overlay(
+            Rectangle()
+                .stroke(lightPaperMode ? Color.black.opacity(0.88) : Color.white.opacity(0.45), lineWidth: 1.2)
+        )
+        .shadow(color: Color.black.opacity(lightPaperMode ? 0.16 : 0.45), radius: 0, x: 2, y: 2)
+    }
+}
+
+/// EVA 贞本义行黑白漫画扉页背景引擎：
+/// - 完整还原 9 张纯白纸黑墨 `STAGE.XX` 原画扉页，不破坏线条与网点层次
+/// - 支持「白纸原画模式」（默认，与 9 张模板一致）与「暗墨夜充护眼模式」
+/// - 支持「完整单页扉页」与「多格日漫分镜拼贴」
 struct EvaMangaBackdropView: View {
     let theme: ThemeSettings
     let images: [UIImage]
     let isCharging: Bool
     var isFullScreen: Bool = false
+    var lightPaperMode: Bool = true
 
     private var accentNeon: Color {
         switch theme.preset {
-        case .evaManga: return Color(red: 0.22, green: 1.00, blue: 0.56) // 初号机荧光绿
-        case .evaAsuka: return Color(red: 1.00, green: 0.24, blue: 0.24) // 二号机炽红
-        case .evaRei:   return Color(red: 0.35, green: 0.88, blue: 1.00) // 零号机冰蓝
+        case .evaManga: return Color(red: 0.48, green: 0.24, blue: 0.92)
+        case .evaAsuka: return Color(red: 0.92, green: 0.14, blue: 0.20)
+        case .evaRei:   return Color(red: 0.08, green: 0.62, blue: 0.92)
         case .classic:  return Color(red: 0.14, green: 0.90, blue: 0.58)
-        }
-    }
-
-    private var secondaryAccent: Color {
-        switch theme.preset {
-        case .evaManga: return Color(red: 0.54, green: 0.26, blue: 0.96) // 初号机紫
-        case .evaAsuka: return Color(red: 1.00, green: 0.62, blue: 0.14) // 二号机琥珀橙
-        case .evaRei:   return Color(red: 0.88, green: 0.96, blue: 1.00) // 零号机纯白
-        case .classic:  return Color(red: 0.06, green: 0.65, blue: 0.90)
         }
     }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                // 基础深墨纸底色
-                Color(red: 0.05, green: 0.06, blue: 0.08)
+                // 纸基底色：白纸原画 vs 暗墨夜充
+                if lightPaperMode {
+                    Color(white: 0.985)
+                } else {
+                    Color(red: 0.06, green: 0.065, blue: 0.08)
+                }
 
                 if !images.isEmpty {
-                    userMangaPhotosLayer(size: geo.size)
-                        .opacity(max(0.22, min(0.92, theme.backdropOpacity)))
-                } else {
-                    proceduralMangaMechaLayer(size: geo.size)
+                    mangaArtworkLayer(size: geo.size)
+                        .opacity(effectiveArtworkOpacity)
+                        .contrast(lightPaperMode ? 1.06 : 1.12)
+                        .brightness(lightPaperMode ? 0.0 : -0.14)
                 }
 
-                // 漫画网点 + 速度线 + 警戒斜条纹理叠加层
+                // 可选漫画网点 + 警戒斜条（默认关闭，保持原画纯净；开启时叠加经典 EVA 元素）
                 if theme.showHalftoneAndLines && theme.preset.isEvaStyle {
-                    mangaTextureOverlay(size: geo.size)
-                }
-
-                // 智能暗角遮罩：既清晰展现黑白漫画角色细节，又保证 3D 电池与文字高对比可读
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(isFullScreen ? 0.34 : 0.42),
-                        Color.black.opacity(images.isEmpty ? 0.18 : (isFullScreen ? 0.22 : 0.36)),
-                        Color.black.opacity(isFullScreen ? 0.50 : 0.54)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-
-                // EVA 主题霓虹氛围边缘微光
-                if theme.preset.isEvaStyle {
-                    RadialGradient(
-                        colors: [
-                            accentNeon.opacity(isCharging ? 0.16 : 0.07),
-                            secondaryAccent.opacity(isCharging ? 0.10 : 0.04),
-                            Color.clear
-                        ],
-                        center: isFullScreen ? .center : UnitPoint(x: 0.24, y: 0.52),
-                        startRadius: 10,
-                        endRadius: max(geo.size.width, geo.size.height) * 0.72
-                    )
-                }
-
-                // 顶部与底部 EVA 警示斜纹装饰条
-                if theme.showHalftoneAndLines && theme.preset.isEvaStyle {
+                    mangaHalftoneOverlay(size: geo.size)
                     VStack {
-                        hazardStripeBar(height: isFullScreen ? 8 : 5)
-                            .opacity(isCharging ? 0.82 : 0.45)
+                        hazardStripeBar(height: isFullScreen ? 7 : 4.5)
+                            .opacity(isCharging ? 0.80 : 0.42)
                         Spacer()
-                        hazardStripeBar(height: isFullScreen ? 8 : 5)
-                            .opacity(isCharging ? 0.72 : 0.38)
+                        hazardStripeBar(height: isFullScreen ? 7 : 4.5)
+                            .opacity(isCharging ? 0.72 : 0.36)
                     }
+                }
+
+                // 轻量化可读性护眼过渡层：白纸模式下绝不压暗原画，只在卡片边缘做柔和纸雾衔接
+                if lightPaperMode {
+                    if isFullScreen {
+                        // 全屏模式仅在极顶/极底保留轻微纸面过渡，中间 80% 完全清晰展示原画！
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(0.42), location: 0.0),
+                                .init(color: Color.white.opacity(0.04), location: 0.18),
+                                .init(color: Color.clear, location: 0.50),
+                                .init(color: Color.white.opacity(0.06), location: 0.80),
+                                .init(color: Color.white.opacity(0.50), location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    } else {
+                        // 首页卡片：左侧微微柔白承托 3D 电池，右侧完全锐利展示明日香/绫波丽人物！
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(0.36), location: 0.0),
+                                .init(color: Color.white.opacity(0.14), location: 0.48),
+                                .init(color: Color.white.opacity(0.04), location: 1.0)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    }
+                } else {
+                    // 暗墨夜充护眼遮罩
+                    LinearGradient(
+                        colors: [
+                            Color.black.opacity(isFullScreen ? 0.48 : 0.54),
+                            Color.black.opacity(isFullScreen ? 0.34 : 0.46),
+                            Color.black.opacity(isFullScreen ? 0.60 : 0.62)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
             }
         }
         .clipped()
     }
 
-    // MARK: - 自定义多图日漫分格拼贴（支持 1 / 2 / 3 / 4+ 张明日香与绫波丽图片！）
+    private var effectiveArtworkOpacity: Double {
+        let base = max(0.35, min(1.0, theme.backdropOpacity))
+        return lightPaperMode ? base : min(0.72, base * 0.72)
+    }
+
+    // MARK: - 单页完整扉页 & 多格日漫分镜渲染（全部顶部对齐防切脸！）
     @ViewBuilder
-    private func userMangaPhotosLayer(size: CGSize) -> some View {
+    private func mangaArtworkLayer(size: CGSize) -> some View {
         let count = images.count
-        let startIdx = count > 0 ? (theme.activeSingleIndex % count) : 0
 
         if theme.layout == .single || count == 1 {
-            let img = images[startIdx]
-            Image(uiImage: img)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size.width, height: size.height)
-                .clipped()
-        } else if count == 2 {
-            // 2 张图：经典斜切双分格漫画（例如左上明日香 + 右下绫波丽！）
-            let imgA = images[startIdx]
-            let imgB = images[(startIdx + 1) % count]
-            ZStack {
-                Image(uiImage: imgA)
-                    .resizable()
-                    .scaledToFill()
+            let img = images[0]
+            if isFullScreen {
+                // 全屏模式完整展现整页漫画构图（含人物全身与 STAGE.XX 章节标题）
+                ZStack {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size.width, height: size.height)
+                        .opacity(0.16)
+                        .blur(radius: 6)
+                        .clipped()
+
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: size.width, height: size.height)
+                }
+            } else {
+                // 首页卡片按顶部对齐铺满，保证明日香/绫波丽面部与眼神始终落在构图黄金位
+                Color.clear
                     .frame(width: size.width, height: size.height)
+                    .overlay(alignment: .top) {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                    }
                     .clipped()
+            }
+        } else if count == 2 {
+            // 双格日漫斜切分镜
+            let imgA = images[0]
+            let imgB = images[1]
+            ZStack {
+                topAlignedCell(imgA, width: size.width, height: size.height)
                     .clipShape(DiagonalPanelShape(isTopLeft: true))
 
-                Image(uiImage: imgB)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.width, height: size.height)
-                    .clipped()
+                topAlignedCell(imgB, width: size.width, height: size.height)
                     .clipShape(DiagonalPanelShape(isTopLeft: false))
 
-                // 粗黑+白日漫分格斜分割线
+                // 漫画双轨黑墨斜切分格线
                 Path { p in
-                    p.move(to: CGPoint(x: size.width * 0.64, y: 0))
-                    p.addLine(to: CGPoint(x: size.width * 0.36, y: size.height))
+                    p.move(to: CGPoint(x: size.width * 0.62, y: 0))
+                    p.addLine(to: CGPoint(x: size.width * 0.38, y: size.height))
                 }
-                .stroke(Color.black, lineWidth: 7)
+                .stroke(Color.black, lineWidth: 7.5)
                 Path { p in
-                    p.move(to: CGPoint(x: size.width * 0.64, y: 0))
-                    p.addLine(to: CGPoint(x: size.width * 0.36, y: size.height))
+                    p.move(to: CGPoint(x: size.width * 0.62, y: 0))
+                    p.addLine(to: CGPoint(x: size.width * 0.38, y: size.height))
                 }
-                .stroke(Color.white.opacity(0.92), lineWidth: 2.5)
+                .stroke(Color.white, lineWidth: 3.0)
             }
         } else if count == 3 {
-            // 3 张图：左侧大立格 + 右侧上下双格日漫排布
-            let img0 = images[startIdx]
-            let img1 = images[(startIdx + 1) % count]
-            let img2 = images[(startIdx + 2) % count]
-            let gap: CGFloat = 4
+            let gap: CGFloat = 5
             let leftW = size.width * 0.50 - gap * 0.5
             let rightW = size.width - leftW - gap
             let halfH = (size.height - gap) * 0.5
 
             HStack(spacing: gap) {
-                mangaCell(img0, width: leftW, height: size.height)
+                framedMangaCell(images[0], width: leftW, height: size.height)
                 VStack(spacing: gap) {
-                    mangaCell(img1, width: rightW, height: halfH)
-                    mangaCell(img2, width: rightW, height: halfH)
+                    framedMangaCell(images[1], width: rightW, height: halfH)
+                    framedMangaCell(images[2], width: rightW, height: halfH)
                 }
             }
-            .background(Color.white.opacity(0.9))
+            .padding(gap)
+            .background(Color.white)
         } else {
-            // 4 张及以上：不对称日漫四格拼贴（同时铺满明日香 + 绫波丽！）
-            let img0 = images[startIdx]
-            let img1 = images[(startIdx + 1) % count]
-            let img2 = images[(startIdx + 2) % count]
-            let img3 = images[(startIdx + 3) % count]
-            let gap: CGFloat = 4
-            let topH = size.height * 0.48 - gap * 0.5
-            let botH = size.height - topH - gap
+            // 经典四格不对称漫画扉页拼贴
+            let gap: CGFloat = 5
+            let innerW = max(1, size.width - gap * 2)
+            let innerH = max(1, size.height - gap * 2)
+            let topH = innerH * 0.50 - gap * 0.5
+            let botH = innerH - topH - gap
 
             VStack(spacing: gap) {
                 HStack(spacing: gap) {
-                    mangaCell(img0, width: size.width * 0.56 - gap * 0.5, height: topH)
-                    mangaCell(img1, width: size.width * 0.44 - gap * 0.5, height: topH)
+                    framedMangaCell(images[0], width: innerW * 0.54 - gap * 0.5, height: topH)
+                    framedMangaCell(images[1], width: innerW * 0.46 - gap * 0.5, height: topH)
                 }
                 HStack(spacing: gap) {
-                    mangaCell(img2, width: size.width * 0.44 - gap * 0.5, height: botH)
-                    mangaCell(img3, width: size.width * 0.56 - gap * 0.5, height: botH)
+                    framedMangaCell(images[2], width: innerW * 0.46 - gap * 0.5, height: botH)
+                    framedMangaCell(images[3], width: innerW * 0.54 - gap * 0.5, height: botH)
                 }
             }
-            .background(Color.white.opacity(0.9))
+            .padding(gap)
+            .background(Color.white)
         }
     }
 
-    private func mangaCell(_ img: UIImage, width: CGFloat, height: CGFloat) -> some View {
-        Image(uiImage: img)
-            .resizable()
-            .scaledToFill()
+    private func topAlignedCell(_ img: UIImage, width: CGFloat, height: CGFloat) -> some View {
+        Color.clear
             .frame(width: max(1, width), height: max(1, height))
+            .overlay(alignment: .top) {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFill()
+            }
             .clipped()
+    }
+
+    private func framedMangaCell(_ img: UIImage, width: CGFloat, height: CGFloat) -> some View {
+        topAlignedCell(img, width: width, height: height)
             .overlay(
                 Rectangle()
                     .stroke(Color.black, lineWidth: 2.2)
             )
     }
 
-    // MARK: - 默认内置原创黑白漫画机甲分格底纹（未选相册图时也有浓郁 EVA 日漫感）
-    private func proceduralMangaMechaLayer(size: CGSize) -> some View {
+    // MARK: - 可选日漫网点与 EVA 警戒条叠加
+    private func mangaHalftoneOverlay(size: CGSize) -> some View {
         Canvas { ctx, s in
-            // 1. 黑白日漫分格纸底
-            ctx.fill(
-                Path(CGRect(origin: .zero, size: s)),
-                with: .linearGradient(
-                    Gradient(colors: [
-                        Color(white: 0.14),
-                        Color(white: 0.08),
-                        Color(white: 0.12)
-                    ]),
-                    startPoint: .zero,
-                    endPoint: CGPoint(x: s.width, y: s.height)
-                )
-            )
-
-            // 2. 斜切漫画分格亮灰区块
-            var upperPanel = Path()
-            upperPanel.move(to: CGPoint(x: 0, y: 0))
-            upperPanel.addLine(to: CGPoint(x: s.width * 0.72, y: 0))
-            upperPanel.addLine(to: CGPoint(x: s.width * 0.42, y: s.height * 0.52))
-            upperPanel.addLine(to: CGPoint(x: 0, y: s.height * 0.36))
-            upperPanel.closeSubpath()
-            ctx.fill(upperPanel, with: .color(.white.opacity(0.08)))
-            ctx.stroke(upperPanel, with: .color(.white.opacity(0.28)), lineWidth: 2)
-
-            var lowerPanel = Path()
-            lowerPanel.move(to: CGPoint(x: s.width, y: s.height * 0.32))
-            lowerPanel.addLine(to: CGPoint(x: s.width, y: s.height))
-            lowerPanel.addLine(to: CGPoint(x: s.width * 0.35, y: s.height))
-            lowerPanel.addLine(to: CGPoint(x: s.width * 0.56, y: s.height * 0.46))
-            lowerPanel.closeSubpath()
-            ctx.fill(lowerPanel, with: .color(.white.opacity(0.05)))
-            ctx.stroke(lowerPanel, with: .color(.white.opacity(0.22)), lineWidth: 1.8)
-
-            // 3. 六边形 AT 力场蜂窝网格（EVA 标志性几何视觉元素）
-            let hexR: CGFloat = isFullScreen ? 24 : 18
-            let dx = hexR * 1.5
-            let dy = hexR * sqrt(3.0)
-            var hexPath = Path()
-            var col = 0
-            var x: CGFloat = -hexR
-            while x < s.width + hexR {
-                let yOffset: CGFloat = (col % 2 == 0) ? 0 : dy * 0.5
-                var y: CGFloat = -hexR + yOffset
-                while y < s.height + hexR {
-                    // 只在右侧和角落稀疏绘制形成漫画网底层次
-                    if x > s.width * 0.35 || y < s.height * 0.35 {
-                        addHexagon(to: &hexPath, center: CGPoint(x: x, y: y), radius: hexR * 0.92)
-                    }
-                    y += dy
-                }
-                x += dx
-                col += 1
-            }
-            ctx.stroke(hexPath, with: .color(accentNeon.opacity(0.14)), lineWidth: 0.9)
-
-            // 4. 漫画集中线 / 速度线（从电池中心向外放射）
-            let center = isFullScreen
-                ? CGPoint(x: s.width * 0.5, y: s.height * 0.46)
-                : CGPoint(x: s.width * 0.25, y: s.height * 0.50)
-            let maxR = hypot(s.width, s.height)
-            var speedLines = Path()
-            for i in 0..<42 {
-                let angle = Double(i) / 42.0 * 2.0 * .pi
-                let innerR = maxR * (i % 3 == 0 ? 0.24 : 0.34)
-                let p1 = CGPoint(x: center.x + CGFloat(cos(angle)) * innerR, y: center.y + CGFloat(sin(angle)) * innerR)
-                let p2 = CGPoint(x: center.x + CGFloat(cos(angle)) * maxR, y: center.y + CGFloat(sin(angle)) * maxR)
-                speedLines.move(to: p1)
-                speedLines.addLine(to: p2)
-            }
-            ctx.stroke(speedLines, with: .color(.white.opacity(0.10)), lineWidth: 1.0)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(theme.preset.shortCode)
-                    .font(.system(size: isFullScreen ? 15 : 10, weight: .black, design: .monospaced))
-                    .foregroundStyle(accentNeon.opacity(0.32))
-                Text(isCharging ? "EXTERNAL POWER SUPPLY" : "INTERNAL BATTERY MODE")
-                    .font(.system(size: isFullScreen ? 11 : 8, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.24))
-            }
-            .padding(.trailing, 14)
-            .padding(.bottom, isFullScreen ? 18 : 12)
-        }
-    }
-
-    // MARK: - 漫画半调网点（Halftone Dots）+ 锐利墨线边框叠加层
-    private func mangaTextureOverlay(size: CGSize) -> some View {
-        Canvas { ctx, s in
-            // 半调网点纸纹理（上下边缘浓、中间稀，保留主体通透）
-            let step: CGFloat = isFullScreen ? 12 : 10
+            let step: CGFloat = isFullScreen ? 13 : 11
             var dotPath = Path()
             var y: CGFloat = 6
             while y < s.height {
-                let edgeFactor = abs((y / max(1, s.height)) - 0.5) * 2.0 // 0 中心 -> 1 边缘
-                let r = CGFloat(0.65 + edgeFactor * 1.15)
+                let edgeFactor = abs((y / max(1, s.height)) - 0.5) * 2.0
+                let r = CGFloat(0.55 + edgeFactor * 1.05)
                 var x: CGFloat = (Int(y / step) % 2 == 0) ? 4 : (4 + step * 0.5)
                 while x < s.width {
                     dotPath.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
@@ -289,11 +266,10 @@ struct EvaMangaBackdropView: View {
                 }
                 y += step
             }
-            ctx.fill(dotPath, with: .color(.white.opacity(images.isEmpty ? 0.08 : 0.11)))
+            ctx.fill(dotPath, with: .color((lightPaperMode ? Color.black : Color.white).opacity(0.08)))
         }
     }
 
-    // MARK: - EVA 警示斜纹条（Caution Hazard Stripes）
     private func hazardStripeBar(height: CGFloat) -> some View {
         Canvas { ctx, s in
             let stripeW: CGFloat = height * 1.9
@@ -314,16 +290,7 @@ struct EvaMangaBackdropView: View {
             }
         }
         .frame(height: height)
-        .background(Color.black.opacity(0.75))
-    }
-
-    private func addHexagon(to path: inout Path, center: CGPoint, radius: CGFloat) {
-        for i in 0..<6 {
-            let angle = Double(i) * .pi / 3.0
-            let pt = CGPoint(x: center.x + CGFloat(cos(angle)) * radius, y: center.y + CGFloat(sin(angle)) * radius)
-            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
-        }
-        path.closeSubpath()
+        .background(Color.black.opacity(0.82))
     }
 }
 
@@ -334,44 +301,43 @@ private struct DiagonalPanelShape: Shape {
         var p = Path()
         if isTopLeft {
             p.move(to: CGPoint(x: 0, y: 0))
-            p.addLine(to: CGPoint(x: rect.width * 0.64, y: 0))
-            p.addLine(to: CGPoint(x: rect.width * 0.36, y: rect.height))
+            p.addLine(to: CGPoint(x: rect.width * 0.62, y: 0))
+            p.addLine(to: CGPoint(x: rect.width * 0.38, y: rect.height))
             p.addLine(to: CGPoint(x: 0, y: rect.height))
             p.closeSubpath()
         } else {
-            p.move(to: CGPoint(x: rect.width * 0.64, y: 0))
+            p.move(to: CGPoint(x: rect.width * 0.62, y: 0))
             p.addLine(to: CGPoint(x: rect.width, y: 0))
             p.addLine(to: CGPoint(x: rect.width, y: rect.height))
-            p.addLine(to: CGPoint(x: rect.width * 0.36, y: rect.height))
+            p.addLine(to: CGPoint(x: rect.width * 0.38, y: rect.height))
             p.closeSubpath()
         }
         return p
     }
 }
 
-/// 页面底层的 EVA 黑白漫画背景纸（带柔和漫画角色暗纹 + 半调网点纸质感）
+/// 页面底层的 EVA 单行本漫画纸背景（柔淡原画水印 + 细腻网点纸质感）
 struct MangaPagePaperBackground: View {
     let enabled: Bool
-    var preset: AppThemePreset = .evaManga
+    var assetName: String? = "EvaStage22"
+    var lightPaperMode: Bool = true
 
     var body: some View {
         if enabled {
-            let bgAssetName: String = {
-                switch preset {
-                case .evaAsuka: return "EvaMangaA1"
-                case .evaRei:   return "EvaMangaR1"
-                default:        return "EvaMangaR2"
-                }
-            }()
             ZStack {
                 Color(.systemGroupedBackground)
-                if let ui = UIImage(named: bgAssetName) {
-                    Image(uiImage: ui)
-                        .resizable()
-                        .scaledToFill()
-                        .opacity(0.11)
-                        .clipped()
+
+                if let name = assetName, let ui = UIImage(named: name) {
+                    GeometryReader { geo in
+                        Image(uiImage: ui)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .opacity(lightPaperMode ? 0.085 : 0.06)
+                            .clipped()
+                    }
                 }
+
                 Canvas { ctx, size in
                     let step: CGFloat = 18
                     var dots = Path()
@@ -379,12 +345,12 @@ struct MangaPagePaperBackground: View {
                     while y < size.height {
                         var x: CGFloat = (Int(y / step) % 2 == 0) ? 9 : 18
                         while x < size.width {
-                            dots.addEllipse(in: CGRect(x: x - 0.9, y: y - 0.9, width: 1.8, height: 1.8))
+                            dots.addEllipse(in: CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6))
                             x += step
                         }
                         y += step
                     }
-                    ctx.fill(dots, with: .color(Color.primary.opacity(0.055)))
+                    ctx.fill(dots, with: .color(Color.primary.opacity(0.045)))
                 }
             }
             .ignoresSafeArea()

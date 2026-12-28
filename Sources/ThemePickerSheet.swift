@@ -1,30 +1,39 @@
-import PhotosUI
 import SwiftUI
 import UIKit
 
-/// EVA 黑白漫画主题与「明日香 / 绫波丽」自定义多图壁纸墙设置弹窗
+/// EVA 黑白漫画扉页画廊与主题设置弹窗（专为你选定的 9 张贞本义行 STAGE 扉页定制）
 struct ThemePickerSheet: View {
     @ObservedObject var store: ChargeStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var pickedItems: [PhotosPickerItem] = []
-
     var body: some View {
         let t = store.theme
         let imgs = store.activeBackdropImages()
+        let isLight = store.isLightMangaPaper
+        let currentStage = store.currentMangaStage()
 
         return NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    // 1. 实时效果预览窗（立刻看到 3D 电池 + 黑白漫画拼贴效果！）
+                    // 1. 实时漫画扉页 + 3D 电池效果预览窗
                     ZStack {
-                        EvaMangaBackdropView(
-                            theme: t,
-                            images: imgs,
-                            isCharging: true,
-                            isFullScreen: false
-                        )
-                        HStack(spacing: 14) {
+                        if t.preset.isEvaStyle && !imgs.isEmpty {
+                            EvaMangaBackdropView(
+                                theme: t,
+                                images: imgs,
+                                isCharging: true,
+                                isFullScreen: false,
+                                lightPaperMode: isLight
+                            )
+                        } else {
+                            LinearGradient(
+                                colors: [Color(red: 0.03, green: 0.12, blue: 0.16), Color(red: 0.05, green: 0.24, blue: 0.25)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        }
+
+                        HStack(spacing: 12) {
                             LiquidBattery3DView(
                                 level: max(58, store.liveBatteryPercent),
                                 isCharging: true,
@@ -35,35 +44,52 @@ struct ThemePickerSheet: View {
                                     store.smoothChargingPercent(at: date)
                                 }
                             )
-                            .frame(width: 82, height: 130)
+                            .frame(width: 82, height: 132)
 
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(t.preset.shortCode)
-                                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.9))
-                                Text("实时主题效果预览")
-                                    .font(.headline.weight(.bold))
-                                    .foregroundStyle(.white)
-                                Text(t.photoFilenames.isEmpty
-                                     ? "已内置 4 张黑白日漫插画（\(t.layout.label)），开箱即用！"
-                                     : "已使用 \(imgs.count) 张自选壁纸（\(t.layout.label)）")
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.82))
+                            VStack(alignment: .leading, spacing: 6) {
+                                if let st = currentStage, t.preset.isEvaStyle {
+                                    EvaMangaStageBadge(
+                                        stageCode: st.stageCode,
+                                        title: st.title,
+                                        lightPaperMode: isLight,
+                                        compact: true
+                                    )
+                                } else {
+                                    Text(t.preset.shortCode)
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundStyle(.white)
+                                }
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(t.pinnedStageId == nil ? "充电自动轮换扉页" : "已固定当前扉页")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(isLight ? Color.black : Color.white)
+                                    Text("\(t.layout.label) · \(isLight ? "白纸原画" : "暗墨夜充")")
+                                        .font(.caption2)
+                                        .foregroundStyle(isLight ? Color.black.opacity(0.68) : Color.white.opacity(0.78))
+                                }
+                                .padding(8)
+                                .background(isLight ? Color.white.opacity(0.86) : Color.black.opacity(0.55))
+                                .overlay(
+                                    Rectangle()
+                                        .stroke(isLight ? Color.black.opacity(0.82) : Color.white.opacity(0.32), lineWidth: 1.2)
+                                )
                             }
                             Spacer()
                         }
                         .padding(14)
                     }
-                    .frame(height: 162)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .frame(height: 168)
+                    .clipShape(RoundedRectangle(cornerRadius: t.preset.isEvaStyle ? 12 : 20, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .stroke(Color.primary.opacity(0.15), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: t.preset.isEvaStyle ? 12 : 20, style: .continuous)
+                            .stroke(isLight ? Color.black : Color.primary.opacity(0.22), lineWidth: isLight ? 2.2 : 1)
                     )
+                    .shadow(color: Color.black.opacity(isLight ? 0.18 : 0.12), radius: isLight ? 0 : 8, x: isLight ? 3 : 0, y: isLight ? 3 : 4)
 
-                    // 2. 4 套 EVA / 经典配色方案
+                    // 2. 主题分组（同步切换 3D 液态电池配色与筛选角色扉页）
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("🎨 选择主题配色（同步改变 3D 液态电池与警戒条）")
+                        Text("🎨 角色模式与 3D 电池配色")
                             .font(.subheadline.weight(.bold))
 
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -74,153 +100,132 @@ struct ThemePickerSheet: View {
                     }
                     .padding(14)
                     .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                    // 3. 明日香 / 绫波丽 多图漫画壁纸墙
+                    // 3. 你的 9 张 EVA 漫画扉页画廊（点击任一张即可设为背景，或开启自动轮换）
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text("🖼️ 内置黑白漫画画廊（也可追加相册图）")
+                            Text("📖 9 张黑白漫画扉页（点击任选）")
                                 .font(.subheadline.weight(.bold))
                             Spacer()
-                            Text(t.photoFilenames.isEmpty ? "内置 4 张" : "自选 \(t.photoFilenames.count) 张")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            if t.pinnedStageId != nil {
+                                Button("🔀 恢复轮换") {
+                                    store.enableAutoRotateStages()
+                                }
+                                .font(.caption2.weight(.bold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(store.activeAccentColor.opacity(0.14))
+                                .foregroundStyle(store.activeAccentColor)
+                                .clipShape(Capsule())
+                            } else {
+                                Text("自动轮换中")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
 
-                        Text("已内置 4 张高对比纯黑白日漫插画（初号机模式显示全部 4 格拼贴，明日香 02 / 绫波丽 00 模式自动切换专属双格！）。如需换自己的图，点下方即可追加。")
+                        Text("点选任意一张即可立即显示并固定；点右上角「恢复轮换」则每次插上充电器自动切换下一张。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
-                        // 当未自定义相册图时，直接预览展示内置的 4 张黑白日漫插画！
-                        if t.photoFilenames.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 10) {
-                                    ForEach(["EvaMangaA1", "EvaMangaR1", "EvaMangaA2", "EvaMangaR2"], id: \.self) { asset in
-                                        if let uiImg = UIImage(named: asset) {
-                                            Image(uiImage: uiImg)
-                                                .resizable()
-                                                .scaledToFill()
-                                                .frame(width: 78, height: 104)
-                                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                        .stroke(Color.primary.opacity(0.30), lineWidth: 1.5)
-                                                )
-                                        }
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                            ForEach(EvaMangaStage.all) { stage in
+                                let isActive = currentStage?.id == stage.id && t.preset.isEvaStyle
+                                let isPinned = t.pinnedStageId == stage.id
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        store.selectMangaStage(stage)
                                     }
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        }
-
-                        HStack(spacing: 8) {
-                            PhotosPicker(
-                                selection: $pickedItems,
-                                maxSelectionCount: max(1, 8 - t.photoFilenames.count),
-                                matching: .images
-                            ) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "photo.badge.plus")
-                                    Text("从相册添加明日香 / 绫波丽图")
-                                }
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 40)
-                                .background(store.activeAccentColor)
-                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            }
-                            .disabled(t.photoFilenames.count >= 8)
-
-                            if !t.photoFilenames.isEmpty {
-                                Button("清空") {
-                                    store.clearThemeWallpapers()
-                                }
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.red)
-                                .padding(.horizontal, 12)
-                                .frame(height: 40)
-                                .background(Color.red.opacity(0.10))
-                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            }
-                        }
-
-                        if !t.photoFilenames.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 10) {
-                                    ForEach(t.photoFilenames, id: \.self) { fn in
-                                        let previewImg = t.mangaFilterEnabled
-                                            ? (store.wallpaperMonochromes[fn] ?? store.wallpaperOriginals[fn])
-                                            : store.wallpaperOriginals[fn]
-                                        if let uiImg = previewImg {
-                                            ZStack(alignment: .topTrailing) {
-                                                Image(uiImage: uiImg)
-                                                    .resizable()
-                                                    .scaledToFill()
-                                                    .frame(width: 78, height: 104)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                                    .overlay(
-                                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                            .stroke(Color.primary.opacity(0.25), lineWidth: 1.5)
-                                                    )
-
-                                                Button {
-                                                    store.removeThemeWallpaper(filename: fn)
-                                                } label: {
-                                                    Image(systemName: "xmark.circle.fill")
-                                                        .font(.callout)
-                                                        .foregroundStyle(.white, .black.opacity(0.8))
-                                                        .padding(3)
-                                                }
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        ZStack(alignment: .topTrailing) {
+                                            if let uiImg = UIImage(named: stage.id) {
+                                                Color.white
+                                                    .aspectRatio(0.70, contentMode: .fit)
+                                                    .overlay(alignment: .top) {
+                                                        Image(uiImage: uiImg)
+                                                            .resizable()
+                                                            .scaledToFill()
+                                                    }
+                                                    .clipped()
+                                            }
+                                            if isActive {
+                                                Text(isPinned ? "已固定" : "当前")
+                                                    .font(.system(size: 9, weight: .black))
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.black)
+                                                    .padding(4)
                                             }
                                         }
+                                        .overlay(
+                                            Rectangle()
+                                                .stroke(isActive ? store.activeAccentColor : Color.black.opacity(0.65), lineWidth: isActive ? 2.5 : 1.2)
+                                        )
+
+                                        Text(stage.stageCode)
+                                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text("\(stage.character) · \(stage.title)")
+                                            .font(.system(size: 9.5))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
                                     }
                                 }
-                                .padding(.vertical, 2)
+                                .buttonStyle(.plain)
                             }
                         }
                     }
                     .padding(14)
                     .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                    // 4. 黑白漫画滤镜 & 排布微调
+                    // 4. 纸面风格 & 分镜排布微调
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("⚙️ 漫画画面微调")
+                        Text("⚙️ 漫画扉页显示风格")
                             .font(.subheadline.weight(.bold))
 
-                        Toggle("一键黑白高对比漫画滤镜（彩图秒变日漫）", isOn: Binding(
-                            get: { store.theme.mangaFilterEnabled },
-                            set: { v in store.updateTheme { $0.mangaFilterEnabled = v } }
-                        ))
-                        .font(.footnote)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("纸面风格")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Picker("纸面风格", selection: Binding(
+                                get: { store.theme.lightPaperMode ?? true },
+                                set: { v in store.updateTheme { $0.lightPaperMode = v } }
+                            )) {
+                                Text("白纸原画（还原扉页）").tag(true)
+                                Text("暗墨夜充（护眼模式）").tag(false)
+                            }
+                            .pickerStyle(.segmented)
+                        }
 
-                        Toggle("漫画网点 + 速度线 + EVA 警戒斜条", isOn: Binding(
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("扉页排布方式")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Picker("排布", selection: Binding(
+                                get: { store.theme.layout },
+                                set: { v in store.updateTheme { $0.layout = v } }
+                            )) {
+                                ForEach(MangaBackdropLayout.allCases) { mode in
+                                    Text(mode.label).tag(mode)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                        }
+
+                        Toggle("额外叠加 EVA 警戒斜条与网点", isOn: Binding(
                             get: { store.theme.showHalftoneAndLines },
                             set: { v in store.updateTheme { $0.showHalftoneAndLines = v } }
                         ))
                         .font(.footnote)
 
-                        if imgs.count >= 2 {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("多张漫画排布方式")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Picker("排布", selection: Binding(
-                                    get: { store.theme.layout },
-                                    set: { v in store.updateTheme { $0.layout = v } }
-                                )) {
-                                    ForEach(MangaBackdropLayout.allCases) { mode in
-                                        Text(mode.label).tag(mode)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                            }
-                        }
-
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text("漫画背景显眼度")
+                                Text("漫画原画清晰度")
                                     .font(.footnote)
                                 Spacer()
                                 Text("\(Int(round(t.backdropOpacity * 100)))%")
@@ -233,7 +238,7 @@ struct ThemePickerSheet: View {
                                     get: { store.theme.backdropOpacity },
                                     set: { v in store.updateTheme { $0.backdropOpacity = v } }
                                 ),
-                                in: 0.25...0.88,
+                                in: 0.45...1.0,
                                 step: 0.03
                             )
                             .tint(store.activeAccentColor)
@@ -241,33 +246,17 @@ struct ThemePickerSheet: View {
                     }
                     .padding(14)
                     .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("🎨 EVA 黑白漫画主题")
+            .navigationTitle("🎨 EVA 黑白漫画扉页")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
-                }
-            }
-            .onChange(of: pickedItems) { _, newItems in
-                guard !newItems.isEmpty else { return }
-                Task {
-                    var loaded: [UIImage] = []
-                    for item in newItems {
-                        if let data = try? await item.loadTransferable(type: Data.self),
-                           let img = UIImage(data: data) {
-                            loaded.append(img)
-                        }
-                    }
-                    pickedItems = []
-                    if !loaded.isEmpty {
-                        store.addThemeWallpapers(loaded)
-                    }
                 }
             }
         }
@@ -278,13 +267,17 @@ struct ThemePickerSheet: View {
             switch preset {
             case .evaManga: return [Color(red: 0.48, green: 0.22, blue: 0.92), Color(red: 0.20, green: 0.96, blue: 0.56)]
             case .evaAsuka: return [Color(red: 0.92, green: 0.14, blue: 0.20), Color(red: 1.00, green: 0.60, blue: 0.14)]
-            case .evaRei:   return [Color(red: 0.10, green: 0.58, blue: 0.90), Color(red: 0.72, green: 0.95, blue: 1.00)]
+            case .evaRei:   return [Color(red: 0.08, green: 0.58, blue: 0.90), Color(red: 0.72, green: 0.95, blue: 1.00)]
             case .classic:  return [Color(red: 0.04, green: 0.64, blue: 0.42), Color(red: 0.06, green: 0.65, blue: 0.91)]
             }
         }()
 
         return Button {
-            store.updateTheme { $0.preset = preset }
+            store.updateTheme {
+                $0.preset = preset
+                $0.pinnedStageId = nil
+                $0.activeSingleIndex = 0
+            }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -309,10 +302,10 @@ struct ThemePickerSheet: View {
             .padding(11)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(selected ? swatchColors[0].opacity(0.12) : Color(.tertiarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(selected ? swatchColors[0] : Color.clear, lineWidth: 1.8)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(selected ? swatchColors[0] : Color.primary.opacity(0.12), lineWidth: selected ? 2.0 : 1.0)
             )
         }
         .buttonStyle(.plain)

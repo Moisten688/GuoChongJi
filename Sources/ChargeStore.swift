@@ -227,16 +227,20 @@ final class ChargeStore: ObservableObject {
         save()
     }
 
-    // MARK: - EVA 黑白漫画主题与多图壁纸管理
+    // MARK: - EVA 黑白漫画扉页主题管理（严格使用内置 9 张贞本义行 STAGE 漫画扉页）
     var theme: ThemeSettings {
         state.themeSettings ?? ThemeSettings()
+    }
+
+    var isLightMangaPaper: Bool {
+        theme.preset.isEvaStyle && (theme.lightPaperMode ?? true)
     }
 
     var activeAccentColor: Color {
         switch theme.preset {
         case .evaManga: return Color(red: 0.48, green: 0.24, blue: 0.92) // 初号机紫
-        case .evaAsuka: return Color(red: 0.90, green: 0.16, blue: 0.22) // 明日香二号机红
-        case .evaRei:   return Color(red: 0.08, green: 0.62, blue: 0.88) // 绫波丽零号机冰蓝
+        case .evaAsuka: return Color(red: 0.88, green: 0.14, blue: 0.20) // 明日香二号机红
+        case .evaRei:   return Color(red: 0.06, green: 0.56, blue: 0.84) // 绫波丽零号机冰蓝
         case .classic:  return Color(red: 0.086, green: 0.639, blue: 0.290)
         }
     }
@@ -249,105 +253,117 @@ final class ChargeStore: ObservableObject {
     }
 
     private func loadSavedWallpapers() {
-        let names = theme.photoFilenames
-        guard !names.isEmpty else { return }
-        var origs: [String: UIImage] = [:]
-        var monos: [String: UIImage] = [:]
-        var validNames: [String] = []
-        for fn in names {
-            if let img = MangaThemeEngine.loadWallpaperImage(filename: fn) {
-                origs[fn] = img
-                monos[fn] = MangaThemeEngine.makeMonochromeMangaImage(from: img)
-                validNames.append(fn)
-            }
+        // 从 v1.4/v1.5 升级到 v1.6 时，自动迁移为纯净白纸单页 STAGE 扉页默认风格（仅执行一次）
+        if var existing = state.themeSettings, existing.lightPaperMode == nil {
+            existing.lightPaperMode = true
+            existing.layout = .single
+            existing.showHalftoneAndLines = false
+            existing.backdropOpacity = 0.94
+            existing.photoFilenames = []
+            existing.activeSingleIndex = 0
+            existing.pinnedStageId = nil
+            state.themeSettings = existing
+            save()
         }
-        wallpaperOriginals = origs
-        wallpaperMonochromes = monos
-        if validNames.count != names.count {
-            updateTheme { $0.photoFilenames = validNames }
+    }
+
+    func activeStages() -> [EvaMangaStage] {
+        EvaMangaStage.stages(for: theme.preset)
+    }
+
+    func currentMangaStage() -> EvaMangaStage? {
+        let pool = activeStages()
+        guard !pool.isEmpty else { return nil }
+        if let pinned = theme.pinnedStageId,
+           let matched = EvaMangaStage.all.first(where: { $0.id == pinned }) {
+            return matched
         }
+        let idx = abs(theme.activeSingleIndex) % pool.count
+        return pool[idx]
+    }
+
+    func currentMangaStagePosition() -> (index: Int, total: Int) {
+        let pool = activeStages()
+        guard !pool.isEmpty else { return (0, 0) }
+        if let pinned = theme.pinnedStageId,
+           let i = pool.firstIndex(where: { $0.id == pinned }) {
+            return (i + 1, pool.count)
+        }
+        return ((abs(theme.activeSingleIndex) % pool.count) + 1, pool.count)
     }
 
     func activeBackdropImages() -> [UIImage] {
-        let t = theme
-        // 如果用户自己额外导入了相册图，优先展示用户自定义图库
-        let userDict = t.mangaFilterEnabled ? wallpaperMonochromes : wallpaperOriginals
-        let userImgs = t.photoFilenames.compactMap { userDict[$0] }
-        if !userImgs.isEmpty {
-            return userImgs
+        let pool = activeStages()
+        guard !pool.isEmpty else { return [] }
+
+        var ordered: [EvaMangaStage] = []
+        if let current = currentMangaStage() {
+            ordered.append(current)
+            if let curPos = pool.firstIndex(where: { $0.id == current.id }) {
+                for offset in 1..<pool.count {
+                    ordered.append(pool[(curPos + offset) % pool.count])
+                }
+            } else {
+                ordered.append(contentsOf: pool)
+            }
+        } else {
+            ordered = pool
         }
-        // 默认零配置直接使用 App 内置的 4 张高精度纯黑白日漫插画（无需手动导入！）
-        switch t.preset {
-        case .evaManga:
-            return ["EvaMangaA1", "EvaMangaR1", "EvaMangaA2", "EvaMangaR2"].compactMap { UIImage(named: $0) }
-        case .evaAsuka:
-            return ["EvaMangaA1", "EvaMangaA2"].compactMap { UIImage(named: $0) }
-        case .evaRei:
-            return ["EvaMangaR1", "EvaMangaR2"].compactMap { UIImage(named: $0) }
-        case .classic:
-            return []
-        }
+        return ordered.compactMap { UIImage(named: $0.id) }
     }
 
     func advanceWallpaperRotation() {
-        let count = activeBackdropImages().count
-        guard count > 1 else { return }
+        let pool = activeStages()
+        guard pool.count > 1, theme.pinnedStageId == nil else { return }
         updateTheme { t in
-            t.activeSingleIndex = (t.activeSingleIndex + 1) % count
+            t.activeSingleIndex = (t.activeSingleIndex + 1) % pool.count
         }
     }
 
-    func addThemeWallpapers(_ images: [UIImage]) {
-        guard !images.isEmpty else { return }
-        var current = state.themeSettings ?? ThemeSettings()
-        var added = 0
-        for img in images {
-            if current.photoFilenames.count >= 8 { break }
-            if let fn = MangaThemeEngine.saveWallpaperImage(img),
-               let saved = MangaThemeEngine.loadWallpaperImage(filename: fn) {
-                wallpaperOriginals[fn] = saved
-                wallpaperMonochromes[fn] = MangaThemeEngine.makeMonochromeMangaImage(from: saved)
-                current.photoFilenames.append(fn)
-                added += 1
+    func stepMangaStage(by delta: Int) {
+        let pool = activeStages()
+        guard !pool.isEmpty else { return }
+        let currentIdx: Int = {
+            if let pinned = theme.pinnedStageId,
+               let idx = pool.firstIndex(where: { $0.id == pinned }) {
+                return idx
             }
-        }
-        if added > 0 {
-            if current.photoFilenames.count >= 2 {
-                current.layout = .collage
-            }
-            if !current.preset.isEvaStyle {
-                current.preset = .evaManga
-            }
-            state.themeSettings = current
-            save()
-            showToast("✅ 已导入 \(added) 张漫画壁纸（共 \(current.photoFilenames.count) 张）")
+            return abs(theme.activeSingleIndex) % pool.count
+        }()
+        let nextIdx = ((currentIdx + delta) % pool.count + pool.count) % pool.count
+        let wasPinned = theme.pinnedStageId != nil
+        updateTheme { t in
+            t.activeSingleIndex = nextIdx
+            t.pinnedStageId = wasPinned ? pool[nextIdx].id : nil
         }
     }
 
-    func removeThemeWallpaper(filename: String) {
-        MangaThemeEngine.deleteWallpaperImage(filename: filename)
-        wallpaperOriginals.removeValue(forKey: filename)
-        wallpaperMonochromes.removeValue(forKey: filename)
+    func selectMangaStage(_ stage: EvaMangaStage) {
         updateTheme { t in
-            t.photoFilenames.removeAll { $0 == filename }
-            if t.activeSingleIndex >= max(1, t.photoFilenames.count) {
-                t.activeSingleIndex = 0
+            if !t.preset.isEvaStyle {
+                t.preset = .evaManga
             }
+            let pool = EvaMangaStage.stages(for: t.preset)
+            if let idx = pool.firstIndex(where: { $0.id == stage.id }) {
+                t.activeSingleIndex = idx
+            } else {
+                t.preset = .evaManga
+                t.activeSingleIndex = EvaMangaStage.all.firstIndex(where: { $0.id == stage.id }) ?? 0
+            }
+            t.pinnedStageId = stage.id
         }
     }
 
-    func clearThemeWallpapers() {
-        for fn in theme.photoFilenames {
-            MangaThemeEngine.deleteWallpaperImage(filename: fn)
-        }
-        wallpaperOriginals.removeAll()
-        wallpaperMonochromes.removeAll()
+    func enableAutoRotateStages() {
         updateTheme { t in
-            t.photoFilenames.removeAll()
-            t.activeSingleIndex = 0
+            t.pinnedStageId = nil
         }
-        showToast("已恢复内置 4 张黑白日漫插画背景")
+        showToast("🔀 已开启充电自动轮换全部漫画扉页")
     }
+
+    func addThemeWallpapers(_ images: [UIImage]) {}
+    func removeThemeWallpaper(filename: String) {}
+    func clearThemeWallpapers() {}
 
     private func cancelPendingDisconnect() {
         pendingDisconnectTask?.cancel()
