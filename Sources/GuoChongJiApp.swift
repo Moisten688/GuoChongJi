@@ -39,7 +39,7 @@ struct GuoChongJiApp: App {
                         }
                         .tag(4)
                 }
-                .tint(Color(red: 0.086, green: 0.639, blue: 0.290))
+                .tint(store.activeAccentColor)
 
                 if let msg = store.toastMessage {
                     Text(msg)
@@ -62,6 +62,9 @@ struct GuoChongJiApp: App {
             }
             .fullScreenCover(isPresented: $store.showFullScreen3D) {
                 FullScreenLiquidChargeView(store: store)
+            }
+            .sheet(isPresented: $store.showThemePicker) {
+                ThemePickerSheet(store: store)
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {

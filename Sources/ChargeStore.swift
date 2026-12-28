@@ -21,6 +21,9 @@ final class ChargeStore: ObservableObject {
     @Published var selectedTab: Int = 0
     @Published var toastMessage: String? = nil
     @Published var showFullScreen3D: Bool = false
+    @Published var showThemePicker: Bool = false
+    @Published var wallpaperOriginals: [String: UIImage] = [:]
+    @Published var wallpaperMonochromes: [String: UIImage] = [:]
 
     private var timerCancellable: AnyCancellable?
     private var notifCancellables: Set<AnyCancellable> = []
@@ -48,6 +51,7 @@ final class ChargeStore: ObservableObject {
         chargingStepBaseLevel = liveBatteryPercent
         chargingStepStartDate = Date()
         cachedAvgSpeedPctPerMin = insights().avgSpeedPctPerMin
+        loadSavedWallpapers()
         setupObservers()
         startTicker()
         reconcileWithCurrentBatteryState()
@@ -221,6 +225,113 @@ final class ChargeStore: ObservableObject {
     func setAutoFullScreen3D(_ value: Bool) {
         state.autoFullScreen3DOnCharge = value
         save()
+    }
+
+    // MARK: - EVA 黑白漫画主题与多图壁纸管理
+    var theme: ThemeSettings {
+        state.themeSettings ?? ThemeSettings()
+    }
+
+    var activeAccentColor: Color {
+        switch theme.preset {
+        case .evaManga: return Color(red: 0.48, green: 0.24, blue: 0.92) // 初号机紫
+        case .evaAsuka: return Color(red: 0.90, green: 0.16, blue: 0.22) // 明日香二号机红
+        case .evaRei:   return Color(red: 0.08, green: 0.62, blue: 0.88) // 绫波丽零号机冰蓝
+        case .classic:  return Color(red: 0.086, green: 0.639, blue: 0.290)
+        }
+    }
+
+    func updateTheme(_ mutate: (inout ThemeSettings) -> Void) {
+        var current = state.themeSettings ?? ThemeSettings()
+        mutate(&current)
+        state.themeSettings = current
+        save()
+    }
+
+    private func loadSavedWallpapers() {
+        let names = theme.photoFilenames
+        guard !names.isEmpty else { return }
+        var origs: [String: UIImage] = [:]
+        var monos: [String: UIImage] = [:]
+        var validNames: [String] = []
+        for fn in names {
+            if let img = MangaThemeEngine.loadWallpaperImage(filename: fn) {
+                origs[fn] = img
+                monos[fn] = MangaThemeEngine.makeMonochromeMangaImage(from: img)
+                validNames.append(fn)
+            }
+        }
+        wallpaperOriginals = origs
+        wallpaperMonochromes = monos
+        if validNames.count != names.count {
+            updateTheme { $0.photoFilenames = validNames }
+        }
+    }
+
+    func activeBackdropImages() -> [UIImage] {
+        let t = theme
+        let dict = t.mangaFilterEnabled ? wallpaperMonochromes : wallpaperOriginals
+        return t.photoFilenames.compactMap { dict[$0] }
+    }
+
+    func addThemeWallpapers(_ images: [UIImage]) {
+        guard !images.isEmpty else { return }
+        var current = state.themeSettings ?? ThemeSettings()
+        var added = 0
+        for img in images {
+            if current.photoFilenames.count >= 8 { break }
+            if let fn = MangaThemeEngine.saveWallpaperImage(img),
+               let saved = MangaThemeEngine.loadWallpaperImage(filename: fn) {
+                wallpaperOriginals[fn] = saved
+                wallpaperMonochromes[fn] = MangaThemeEngine.makeMonochromeMangaImage(from: saved)
+                current.photoFilenames.append(fn)
+                added += 1
+            }
+        }
+        if added > 0 {
+            if current.photoFilenames.count >= 2 {
+                current.layout = .collage
+            }
+            if !current.preset.isEvaStyle {
+                current.preset = .evaManga
+            }
+            state.themeSettings = current
+            save()
+            showToast("✅ 已导入 \(added) 张漫画壁纸（共 \(current.photoFilenames.count) 张）")
+        }
+    }
+
+    func removeThemeWallpaper(filename: String) {
+        MangaThemeEngine.deleteWallpaperImage(filename: filename)
+        wallpaperOriginals.removeValue(forKey: filename)
+        wallpaperMonochromes.removeValue(forKey: filename)
+        updateTheme { t in
+            t.photoFilenames.removeAll { $0 == filename }
+            if t.activeSingleIndex >= max(1, t.photoFilenames.count) {
+                t.activeSingleIndex = 0
+            }
+        }
+    }
+
+    func clearThemeWallpapers() {
+        for fn in theme.photoFilenames {
+            MangaThemeEngine.deleteWallpaperImage(filename: fn)
+        }
+        wallpaperOriginals.removeAll()
+        wallpaperMonochromes.removeAll()
+        updateTheme { t in
+            t.photoFilenames.removeAll()
+            t.activeSingleIndex = 0
+        }
+        showToast("已恢复内置 EVA 黑白漫画机甲底纹")
+    }
+
+    func advanceWallpaperRotation() {
+        let count = theme.photoFilenames.count
+        guard count > 1 else { return }
+        updateTheme { t in
+            t.activeSingleIndex = (t.activeSingleIndex + 1) % count
+        }
     }
 
     private func cancelPendingDisconnect() {
@@ -576,6 +687,7 @@ final class ChargeStore: ObservableObject {
         )
         state.activeSession = active
         now = Date()
+        advanceWallpaperRotation()
         chargingStepBaseLevel = lvl ?? liveBatteryPercent
         chargingStepStartDate = Date()
         observedSecPerPercent = nil

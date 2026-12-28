@@ -7,6 +7,7 @@ struct LiquidBattery3DView: View {
     let isCharging: Bool
     var showCenterLabel: Bool = true
     var interactiveTilt: Bool = true
+    var themePreset: AppThemePreset = .evaManga
     var decimalLevelProvider: ((Date) -> Double)? = nil
 
     @State private var dragTiltX: Double = 0
@@ -17,50 +18,102 @@ struct LiquidBattery3DView: View {
     }
 
     private var palette: (top: Color, mid: Color, deep: Color, glow: Color, foam: Color) {
-        if !isCharging {
-            if level <= 20 {
+        switch themePreset {
+        case .evaAsuka:
+            // 二号机 · 明日香：炽热红 + 金橙流光
+            return isCharging
+                ? (
+                    top: Color(red: 1.00, green: 0.62, blue: 0.16),
+                    mid: Color(red: 0.96, green: 0.18, blue: 0.22),
+                    deep: Color(red: 0.44, green: 0.04, blue: 0.10),
+                    glow: Color(red: 1.00, green: 0.26, blue: 0.22),
+                    foam: Color(red: 1.00, green: 0.88, blue: 0.62)
+                )
+                : (
+                    top: Color(red: 0.94, green: 0.34, blue: 0.32),
+                    mid: Color(red: 0.72, green: 0.12, blue: 0.18),
+                    deep: Color(red: 0.30, green: 0.04, blue: 0.09),
+                    glow: Color(red: 0.92, green: 0.22, blue: 0.22),
+                    foam: Color(red: 1.00, green: 0.76, blue: 0.72)
+                )
+        case .evaRei:
+            // 零号机 · 绫波丽：纯净冰蓝 + 皓白微光
+            return isCharging
+                ? (
+                    top: Color(red: 0.72, green: 0.97, blue: 1.00),
+                    mid: Color(red: 0.16, green: 0.74, blue: 0.98),
+                    deep: Color(red: 0.04, green: 0.28, blue: 0.56),
+                    glow: Color(red: 0.38, green: 0.88, blue: 1.00),
+                    foam: Color(red: 0.92, green: 0.99, blue: 1.00)
+                )
+                : (
+                    top: Color(red: 0.52, green: 0.84, blue: 0.98),
+                    mid: Color(red: 0.14, green: 0.50, blue: 0.82),
+                    deep: Color(red: 0.05, green: 0.18, blue: 0.40),
+                    glow: Color(red: 0.26, green: 0.72, blue: 0.98),
+                    foam: Color(red: 0.82, green: 0.96, blue: 1.00)
+                )
+        case .evaManga:
+            // 初号机 · 黑白漫画撞色：荧光霓虹绿 + 暗紫深底
+            return isCharging
+                ? (
+                    top: Color(red: 0.38, green: 1.00, blue: 0.58),
+                    mid: Color(red: 0.08, green: 0.86, blue: 0.44),
+                    deep: Color(red: 0.22, green: 0.10, blue: 0.48),
+                    glow: Color(red: 0.24, green: 1.00, blue: 0.58),
+                    foam: Color(red: 0.82, green: 1.00, blue: 0.88)
+                )
+                : (
+                    top: Color(red: 0.62, green: 0.42, blue: 1.00),
+                    mid: Color(red: 0.38, green: 0.18, blue: 0.82),
+                    deep: Color(red: 0.15, green: 0.06, blue: 0.36),
+                    glow: Color(red: 0.54, green: 0.32, blue: 0.98),
+                    foam: Color(red: 0.86, green: 0.78, blue: 1.00)
+                )
+        case .classic:
+            if !isCharging {
+                if level <= 20 {
+                    return (
+                        top: Color(red: 1.00, green: 0.42, blue: 0.36),
+                        mid: Color(red: 0.90, green: 0.22, blue: 0.25),
+                        deep: Color(red: 0.45, green: 0.08, blue: 0.14),
+                        glow: Color(red: 1.00, green: 0.30, blue: 0.28),
+                        foam: Color(red: 1.00, green: 0.72, blue: 0.68)
+                    )
+                }
                 return (
-                    top: Color(red: 1.00, green: 0.42, blue: 0.36),
-                    mid: Color(red: 0.90, green: 0.22, blue: 0.25),
-                    deep: Color(red: 0.45, green: 0.08, blue: 0.14),
-                    glow: Color(red: 1.00, green: 0.30, blue: 0.28),
-                    foam: Color(red: 1.00, green: 0.72, blue: 0.68)
+                    top: Color(red: 0.28, green: 0.78, blue: 0.98),
+                    mid: Color(red: 0.12, green: 0.52, blue: 0.90),
+                    deep: Color(red: 0.05, green: 0.22, blue: 0.52),
+                    glow: Color(red: 0.20, green: 0.68, blue: 1.00),
+                    foam: Color(red: 0.72, green: 0.93, blue: 1.00)
                 )
             }
-            return (
-                top: Color(red: 0.28, green: 0.78, blue: 0.98),
-                mid: Color(red: 0.12, green: 0.52, blue: 0.90),
-                deep: Color(red: 0.05, green: 0.22, blue: 0.52),
-                glow: Color(red: 0.20, green: 0.68, blue: 1.00),
-                foam: Color(red: 0.72, green: 0.93, blue: 1.00)
-            )
-        }
-
-        // 充电态：按电量渐变流动（低电琥珀暖绿 -> 中电霓虹翡翠 -> 高电青碧流光）
-        if level < 20 {
-            return (
-                top: Color(red: 1.00, green: 0.62, blue: 0.20),
-                mid: Color(red: 0.96, green: 0.36, blue: 0.18),
-                deep: Color(red: 0.55, green: 0.12, blue: 0.10),
-                glow: Color(red: 1.00, green: 0.50, blue: 0.20),
-                foam: Color(red: 1.00, green: 0.86, blue: 0.62)
-            )
-        } else if level < 80 {
-            return (
-                top: Color(red: 0.26, green: 0.98, blue: 0.68),
-                mid: Color(red: 0.05, green: 0.78, blue: 0.48),
-                deep: Color(red: 0.02, green: 0.34, blue: 0.26),
-                glow: Color(red: 0.14, green: 0.94, blue: 0.62),
-                foam: Color(red: 0.76, green: 1.00, blue: 0.89)
-            )
-        } else {
-            return (
-                top: Color(red: 0.36, green: 1.00, blue: 0.88),
-                mid: Color(red: 0.04, green: 0.84, blue: 0.66),
-                deep: Color(red: 0.02, green: 0.38, blue: 0.36),
-                glow: Color(red: 0.20, green: 0.98, blue: 0.84),
-                foam: Color(red: 0.82, green: 1.00, blue: 0.96)
-            )
+            if level < 20 {
+                return (
+                    top: Color(red: 1.00, green: 0.62, blue: 0.20),
+                    mid: Color(red: 0.96, green: 0.36, blue: 0.18),
+                    deep: Color(red: 0.55, green: 0.12, blue: 0.10),
+                    glow: Color(red: 1.00, green: 0.50, blue: 0.20),
+                    foam: Color(red: 1.00, green: 0.86, blue: 0.62)
+                )
+            } else if level < 80 {
+                return (
+                    top: Color(red: 0.26, green: 0.98, blue: 0.68),
+                    mid: Color(red: 0.05, green: 0.78, blue: 0.48),
+                    deep: Color(red: 0.02, green: 0.34, blue: 0.26),
+                    glow: Color(red: 0.14, green: 0.94, blue: 0.62),
+                    foam: Color(red: 0.76, green: 1.00, blue: 0.89)
+                )
+            } else {
+                return (
+                    top: Color(red: 0.36, green: 1.00, blue: 0.88),
+                    mid: Color(red: 0.04, green: 0.84, blue: 0.66),
+                    deep: Color(red: 0.02, green: 0.38, blue: 0.36),
+                    glow: Color(red: 0.20, green: 0.98, blue: 0.84),
+                    foam: Color(red: 0.82, green: 1.00, blue: 0.96)
+                )
+            }
         }
     }
 
@@ -473,47 +526,84 @@ struct LiquidBattery3DView: View {
     }
 }
 
-/// 全屏沉浸式 3D 液态充电动画展示页（充电时可点击电池进入，支持手指拖动 3D 旋转）
+/// 全屏沉浸式 3D 液态充电动画展示页（集成 EVA 黑白漫画背景 + 明日香/绫波丽壁纸墙 + 手指 3D 旋转）
 struct FullScreenLiquidChargeView: View {
     @ObservedObject var store: ChargeStore
     @Environment(\.dismiss) private var dismiss
+    @State private var showLocalThemeSheet = false
 
     var body: some View {
         let active = store.state.activeSession
         let liveEst = store.liveEstimate()
         let isCharging = active != nil
+        let theme = store.theme
+        let backdropImages = store.activeBackdropImages()
+        let useMangaBg = theme.preset.isEvaStyle || !backdropImages.isEmpty
 
         ZStack {
-            LinearGradient(
-                colors: isCharging
-                    ? [Color(red: 0.02, green: 0.06, blue: 0.10), Color(red: 0.03, green: 0.13, blue: 0.16), Color(red: 0.02, green: 0.05, blue: 0.09)]
-                    : [Color(red: 0.04, green: 0.07, blue: 0.12), Color(red: 0.07, green: 0.12, blue: 0.20), Color(red: 0.03, green: 0.06, blue: 0.10)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+            if useMangaBg {
+                EvaMangaBackdropView(
+                    theme: theme,
+                    images: backdropImages,
+                    isCharging: isCharging,
+                    isFullScreen: true
+                )
+                .ignoresSafeArea()
+            } else {
+                LinearGradient(
+                    colors: isCharging
+                        ? [Color(red: 0.02, green: 0.06, blue: 0.10), Color(red: 0.03, green: 0.13, blue: 0.16), Color(red: 0.02, green: 0.05, blue: 0.09)]
+                        : [Color(red: 0.04, green: 0.07, blue: 0.12), Color(red: 0.07, green: 0.12, blue: 0.20), Color(red: 0.03, green: 0.06, blue: 0.10)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            }
 
-            VStack(spacing: 18) {
-                HStack {
+            VStack(spacing: 16) {
+                HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(store.displayDeviceName)
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.white.opacity(0.92))
-                        Text(isCharging ? "⚡ 3D 液态充电实时监测中" : "🔋 3D 液态电量预览（可手指拖动旋转）")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.62))
+                        HStack(spacing: 6) {
+                            Text(store.displayDeviceName)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white.opacity(0.95))
+                            if theme.preset.isEvaStyle {
+                                Text(theme.preset.shortCode)
+                                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(store.activeAccentColor.opacity(0.75))
+                                    .foregroundStyle(.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                            }
+                        }
+                        Text(isCharging ? "⚡ EXTERNAL POWER // 3D 液态供电监测" : "🔋 INTERNAL BATTERY // 3D 液态预览")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.72))
                     }
                     Spacer()
+                    Button {
+                        showLocalThemeSheet = true
+                    } label: {
+                        Text("🎨 主题")
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.black.opacity(0.45))
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.35), lineWidth: 1))
+                    }
                     Button {
                         dismiss()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title2)
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(.white.opacity(0.82))
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 12)
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
 
                 Spacer()
 
@@ -523,6 +613,7 @@ struct FullScreenLiquidChargeView: View {
                     isCharging: isCharging,
                     showCenterLabel: true,
                     interactiveTilt: true,
+                    themePreset: theme.preset,
                     decimalLevelProvider: { date in
                         store.smoothChargingPercent(at: date)
                     }
@@ -531,9 +622,12 @@ struct FullScreenLiquidChargeView: View {
 
                 Text(isCharging ? "手指拖动可 3D 旋转 · 整数为系统真值，小数按实时速率平滑递增" : "手指按住电池拖动可 3D 倾斜观察液态流动")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.48))
+                    .foregroundStyle(.white.opacity(0.68))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
+                    .padding(.vertical, 4)
+                    .background(.black.opacity(0.32))
+                    .clipShape(Capsule())
 
                 VStack(spacing: 8) {
                     if isCharging {
@@ -541,8 +635,9 @@ struct FullScreenLiquidChargeView: View {
                             .font(.system(size: 36, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.7), radius: 6, y: 2)
 
-                        HStack(spacing: 10) {
+                        HStack(spacing: 8) {
                             if let s = active?.startLevel {
                                 statChip("起始 \(s)%")
                             }
@@ -559,7 +654,11 @@ struct FullScreenLiquidChargeView: View {
                     } else if let drain = store.liveDrainStatus() {
                         Text("本轮已离电 \(ChargeFormatters.formatDurationCompact(drain.elapsedSec)) · 掉电 -\(drain.dropPercent)%")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(.black.opacity(0.45))
+                            .clipShape(Capsule())
                     }
                 }
                 .padding(.horizontal, 16)
@@ -574,11 +673,15 @@ struct FullScreenLiquidChargeView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 28)
                         .padding(.vertical, 11)
-                        .background(.white.opacity(0.14))
+                        .background(.black.opacity(0.55))
                         .clipShape(Capsule())
+                        .overlay(Capsule().stroke(.white.opacity(0.3), lineWidth: 1))
                 }
                 .padding(.bottom, 22)
             }
+        }
+        .sheet(isPresented: $showLocalThemeSheet) {
+            ThemePickerSheet(store: store)
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
@@ -591,10 +694,11 @@ struct FullScreenLiquidChargeView: View {
     private func statChip(_ text: String) -> some View {
         Text(text)
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.9))
+            .foregroundStyle(.white.opacity(0.95))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(.white.opacity(0.12))
+            .background(.black.opacity(0.48))
             .clipShape(Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.8))
     }
 }

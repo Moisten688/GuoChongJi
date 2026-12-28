@@ -364,12 +364,68 @@ struct DrainDiagnostics {
     let tips: [String]
 }
 
+enum AppThemePreset: String, Codable, CaseIterable, Identifiable {
+    case evaManga
+    case evaAsuka
+    case evaRei
+    case classic
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .evaManga: return "初号机 01 · 黑白漫画"
+        case .evaAsuka: return "明日香 02 · 炽红漫画"
+        case .evaRei:   return "绫波丽 00 · 冰蓝漫画"
+        case .classic:  return "经典翡翠 · 简约科技"
+        }
+    }
+
+    var shortCode: String {
+        switch self {
+        case .evaManga: return "EVA-01 // TEST TYPE"
+        case .evaAsuka: return "EVA-02 // ASUKA"
+        case .evaRei:   return "EVA-00 // REI"
+        case .classic:  return "POWER MONITOR"
+        }
+    }
+
+    var isEvaStyle: Bool {
+        self != .classic
+    }
+}
+
+enum MangaBackdropLayout: String, Codable, CaseIterable, Identifiable {
+    case collage
+    case single
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .collage: return "多格漫画拼贴"
+        case .single:  return "单张全幅轮播"
+        }
+    }
+}
+
+struct ThemeSettings: Codable, Equatable {
+    var preset: AppThemePreset = .evaManga
+    var mangaFilterEnabled: Bool = true
+    var showHalftoneAndLines: Bool = true
+    var layout: MangaBackdropLayout = .collage
+    var backdropOpacity: Double = 0.56
+    var photoFilenames: [String] = []
+    var activeSingleIndex: Int = 0
+}
+
 struct PersistedState: Codable {
     var version: Int = 1
     var deviceName: String? = nil
     var ignoreShortUnder5s: Bool = false
     var antiFlickerMergeEnabled: Bool? = true
     var autoFullScreen3DOnCharge: Bool? = false
+    var themeSettings: ThemeSettings? = nil
     var defaultChargeMode: ChargeMode = .wired
     var batteryProfile: BatteryProfile = .makeDefault()
     var activeSession: ActiveChargeSession? = nil

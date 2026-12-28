@@ -146,6 +146,14 @@ struct AutomationView: View {
                         Divider()
 
                         Button {
+                            store.showThemePicker = true
+                        } label: {
+                            actionRowLabel("🎨 EVA 黑白漫画主题与明日香/绫波丽壁纸墙（\(store.theme.preset.title)）")
+                        }
+
+                        Divider()
+
+                        Button {
                             store.showFullScreen3D = true
                         } label: {
                             actionRowLabel("✨ 立即预览全屏 3D 立体液态电池")

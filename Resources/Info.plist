@@ -58,6 +58,8 @@
 	<array>
 		<string>com.guochongji.app.batterySample</string>
 	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>用于从相册选择你喜欢的漫画背景图（如明日香、绫波丽）制作黑白漫画充电主题。</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

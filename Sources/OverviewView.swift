@@ -19,10 +19,17 @@ struct OverviewView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(MangaPagePaperBackground(enabled: store.theme.preset.isEvaStyle))
             .navigationTitle("⚡ \(store.displayDeviceName)")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        store.showThemePicker = true
+                    } label: {
+                        Image(systemName: "paintpalette.fill")
+                            .font(.body)
+                            .foregroundStyle(store.activeAccentColor)
+                    }
                     Button {
                         renameDraft = store.displayDeviceName
                         showRenameAlert = true
@@ -38,8 +45,8 @@ struct OverviewView: View {
                             .font(.caption.weight(.bold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Color.green.opacity(0.14))
-                            .foregroundStyle(.green)
+                            .background(store.activeAccentColor.opacity(0.14))
+                            .foregroundStyle(store.activeAccentColor)
                             .clipShape(Capsule())
                     }
                 }
@@ -64,19 +71,24 @@ struct OverviewView: View {
         let liveEst = store.liveEstimate()
         let liveDrain = store.liveDrainStatus()
         let isCharging = active != nil
+        let theme = store.theme
+        let backdropImages = store.activeBackdropImages()
+        let useMangaBg = theme.preset.isEvaStyle || !backdropImages.isEmpty
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                Text(isCharging ? "⚡ 正在充电 · 3D液态监测" : "🔋 离电使用中 · 3D实时监测")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.92))
+                Text(theme.preset.isEvaStyle
+                     ? (isCharging ? "⚡ \(theme.preset.shortCode)" : "🔋 \(theme.preset.shortCode)")
+                     : (isCharging ? "⚡ 正在充电 · 3D液态监测" : "🔋 离电使用中 · 3D实时监测"))
+                    .font(.system(size: 11, weight: .black, design: theme.preset.isEvaStyle ? .monospaced : .default))
+                    .foregroundStyle(.white.opacity(0.94))
                     .lineLimit(1)
                 Spacer()
                 Text("🌡️ \(ChargeFormatters.thermalLabel(store.liveThermalState))")
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(.white.opacity(0.16))
+                    .background(.black.opacity(0.38))
                     .foregroundStyle(.white)
                     .clipShape(Capsule())
                 Button {
@@ -86,7 +98,7 @@ struct OverviewView: View {
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(isCharging ? Color.green.opacity(0.35) : Color.white.opacity(0.20))
+                        .background(store.activeAccentColor.opacity(0.75))
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
                 }
@@ -102,6 +114,7 @@ struct OverviewView: View {
                         isCharging: isCharging,
                         showCenterLabel: true,
                         interactiveTilt: false,
+                        themePreset: theme.preset,
                         decimalLevelProvider: { date in
                             store.smoothChargingPercent(at: date)
                         }
@@ -242,33 +255,46 @@ struct OverviewView: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 42)
-                    .background(isCharging ? Color.white.opacity(0.15) : Color(red: 0.08, green: 0.68, blue: 0.48).opacity(0.85))
+                    .background(isCharging ? Color.black.opacity(0.42) : store.activeAccentColor.opacity(0.86))
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .stroke(.white.opacity(0.24), lineWidth: 1)
+                    )
             }
         }
         .padding(18)
-        .background(
-            LinearGradient(
-                colors: isCharging
-                    ? [Color(red: 0.03, green: 0.09, blue: 0.14), Color(red: 0.04, green: 0.18, blue: 0.22), Color(red: 0.05, green: 0.24, blue: 0.25)]
-                    : [Color(red: 0.07, green: 0.11, blue: 0.18), Color(red: 0.10, green: 0.16, blue: 0.26), Color(red: 0.06, green: 0.21, blue: 0.30)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background {
+            if useMangaBg {
+                EvaMangaBackdropView(
+                    theme: theme,
+                    images: backdropImages,
+                    isCharging: isCharging,
+                    isFullScreen: false
+                )
+            } else {
+                LinearGradient(
+                    colors: isCharging
+                        ? [Color(red: 0.03, green: 0.09, blue: 0.14), Color(red: 0.04, green: 0.18, blue: 0.22), Color(red: 0.05, green: 0.24, blue: 0.25)]
+                        : [Color(red: 0.07, green: 0.11, blue: 0.18), Color(red: 0.10, green: 0.16, blue: 0.26), Color(red: 0.06, green: 0.21, blue: 0.30)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.24), (isCharging ? Color.green : Color.blue).opacity(0.25), Color.clear],
+                        colors: [Color.white.opacity(0.32), store.activeAccentColor.opacity(0.42), Color.clear],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1.2
+                    lineWidth: 1.5
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: (isCharging ? Color(red: 0.05, green: 0.65, blue: 0.48) : Color.black).opacity(0.24), radius: 16, y: 7)
+        .shadow(color: store.activeAccentColor.opacity(0.24), radius: 16, y: 7)
     }
 
     private var drainQuickStrip: some View {
