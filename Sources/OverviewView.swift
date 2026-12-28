@@ -10,6 +10,7 @@ struct OverviewView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     heroCard
+                    drainQuickStrip
                     hardwareQuickStrip
                     todayCard
                     periodSummaryCard
@@ -31,7 +32,7 @@ struct OverviewView: View {
                             .foregroundStyle(.secondary)
                     }
                     Button {
-                        store.selectedTab = 3
+                        store.selectedTab = 4
                     } label: {
                         Text("自动弹出")
                             .font(.caption.weight(.bold))
@@ -61,11 +62,12 @@ struct OverviewView: View {
     private var heroCard: some View {
         let active = store.state.activeSession
         let liveEst = store.liveEstimate()
+        let liveDrain = store.liveDrainStatus()
         let isCharging = active != nil
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(isCharging ? "⚡ 正在充电 · 原生实时监测" : "🔋 当前未在充电")
+                Text(isCharging ? "⚡ 正在充电 · 原生实时监测" : "🔋 离电使用中 · 实时监测掉电")
                     .font(.footnote.weight(.bold))
                     .foregroundStyle(.white.opacity(0.92))
                 Spacer()
@@ -97,12 +99,29 @@ struct OverviewView: View {
                 Spacer()
 
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(isCharging ? ChargeFormatters.formatClock(liveEst?.elapsedSec ?? 0) : "等待插线")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
+                    if isCharging {
+                        Text(ChargeFormatters.formatClock(liveEst?.elapsedSec ?? 0))
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                    } else if let drain = liveDrain {
+                        Text("-\(drain.dropPercent)% · \(ChargeFormatters.formatDurationCompact(drain.elapsedSec))")
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                    } else {
+                        Text("等待插线")
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                    }
                     if let s = active?.startLevel {
                         Text("起始 \(s)% · 容量 \(store.effectiveCapacityMah)mAh")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.84))
+                    } else if let drain = liveDrain {
+                        let rateStr = drain.drainRatePerHour.map { String(format: "%.1f%%/时", $0) } ?? "采样中"
+                        let remStr = drain.estRemainingHours.map { String(format: " · 约剩%.1fh", $0) } ?? ""
+                        Text("离电起始 \(drain.startLevel)% · \(rateStr)\(remStr)")
                             .font(.caption2)
                             .foregroundStyle(.white.opacity(0.84))
                     } else {
@@ -195,6 +214,42 @@ struct OverviewView: View {
         .shadow(color: (isCharging ? Color.green : Color.black).opacity(0.18), radius: 14, y: 6)
     }
 
+    private var drainQuickStrip: some View {
+        let todayDrain = store.todayDrainSummary
+        let todayKey = ChargeFormatters.dayKeyFormatter.string(from: Date())
+        let topApp = store.appUsageRecord(for: todayKey)?.items.first
+        let rateText = todayDrain.avgDrainRatePerHour.map { String(format: "%.1f%%/时", $0) } ?? "--"
+        let fullText = todayDrain.estFullHours.map { String(format: "%.1fh", $0) } ?? "--"
+        let topAppText = topApp.map { "\($0.appName) \($0.percent)%" } ?? "点此导截图"
+
+        return Button {
+            store.selectedTab = 1
+        } label: {
+            VStack(spacing: 10) {
+                HStack {
+                    Text("📉 今日掉电与应用耗电速览")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Text("查看曲线与排行 ›")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.blue)
+                }
+
+                HStack(spacing: 4) {
+                    miniStatCol(val: "-\(todayDrain.totalDropPct)%", title: "今日掉电", color: .blue)
+                    miniStatCol(val: rateText, title: "掉电速率", color: .orange)
+                    miniStatCol(val: fullText, title: "预估满电", color: .green)
+                    miniStatCol(val: topAppText, title: "耗电最多App", color: .primary)
+                }
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
     private var hardwareQuickStrip: some View {
         let hw = store.state.batteryProfile.hardwareReport
         let prof = store.state.batteryProfile
@@ -203,7 +258,7 @@ struct OverviewView: View {
         let cycleText = prof.cycleCount.map { "\($0)次" } ?? "\(store.allTimeSummary.equivCycles)等效"
 
         return Button {
-            store.selectedTab = 1
+            store.selectedTab = 2
         } label: {
             VStack(spacing: 10) {
                 HStack {
@@ -333,7 +388,7 @@ struct OverviewView: View {
                     .font(.subheadline.weight(.bold))
                 Spacer()
                 Button("查看全部 ›") {
-                    store.selectedTab = 2
+                    store.selectedTab = 3
                 }
                 .font(.caption.weight(.semibold))
             }

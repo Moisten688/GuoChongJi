@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Combine
 import Foundation
 import SwiftUI
@@ -5,6 +6,10 @@ import UIKit
 
 @MainActor
 final class ChargeStore: ObservableObject {
+    static let bgRefreshIdentifier = "com.guochongji.app.batterySample"
+    private static var didRegisterBGTask = false
+    private static weak var sharedInstance: ChargeStore?
+
     @Published var state: PersistedState
     @Published var liveBatteryPercent: Int = 0
     @Published var liveBatteryState: UIDevice.BatteryState = .unknown
@@ -14,10 +19,12 @@ final class ChargeStore: ObservableObject {
     @Published var now: Date = Date()
     @Published var selectedTab: Int = 0
     @Published var toastMessage: String? = nil
+    @Published var isRunningOCR: Bool = false
 
     private var timerCancellable: AnyCancellable?
     private var notifCancellables: Set<AnyCancellable> = []
     private var toastTask: Task<Void, Never>?
+    private var tickCounter: Int = 0
 
     private var storageURL: URL {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -26,11 +33,44 @@ final class ChargeStore: ObservableObject {
 
     init() {
         self.state = Self.loadFromDisk()
+        Self.sharedInstance = self
         UIDevice.current.isBatteryMonitoringEnabled = true
         refreshDeviceSensors()
         setupObservers()
         startTicker()
         reconcileWithCurrentBatteryState()
+        registerBackgroundSamplingIfNeeded()
+        scheduleNextBackgroundRefresh()
+    }
+
+    private func registerBackgroundSamplingIfNeeded() {
+        guard !Self.didRegisterBGTask else { return }
+        Self.didRegisterBGTask = true
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.bgRefreshIdentifier, using: nil) { task in
+            guard let refreshTask = task as? BGAppRefreshTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            refreshTask.expirationHandler = {
+                refreshTask.setTaskCompleted(success: false)
+            }
+            Task { @MainActor in
+                ChargeStore.sharedInstance?.performBackgroundSample()
+                ChargeStore.sharedInstance?.scheduleNextBackgroundRefresh()
+                refreshTask.setTaskCompleted(success: true)
+            }
+        }
+    }
+
+    func scheduleNextBackgroundRefresh() {
+        let req = BGAppRefreshTaskRequest(identifier: Self.bgRefreshIdentifier)
+        req.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        try? BGTaskScheduler.shared.submit(req)
+    }
+
+    private func performBackgroundSample() {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        refreshDeviceSensors(sampleSource: "bg")
     }
 
     private static func loadFromDisk() -> PersistedState {
@@ -56,7 +96,7 @@ final class ChargeStore: ObservableObject {
         NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.refreshDeviceSensors()
+                self?.refreshDeviceSensors(sampleSource: "battery")
             }
             .store(in: &notifCancellables)
 
@@ -87,13 +127,16 @@ final class ChargeStore: ObservableObject {
             .autoconnect()
             .sink { [weak self] dt in
                 guard let self else { return }
+                self.tickCounter += 1
                 if self.state.activeSession != nil {
+                    self.now = dt
+                } else if self.state.activeDischarge != nil && self.tickCounter % 10 == 0 {
                     self.now = dt
                 }
             }
     }
 
-    func refreshDeviceSensors() {
+    func refreshDeviceSensors(sampleSource: String? = nil) {
         let rawLevel = UIDevice.current.batteryLevel
         if rawLevel >= 0 {
             liveBatteryPercent = max(0, min(100, Int(round(rawLevel * 100))))
@@ -103,12 +146,32 @@ final class ChargeStore: ObservableObject {
         liveLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
         liveSystemDeviceName = UIDevice.current.name
 
+        var dirty = false
         if var active = state.activeSession {
             if liveThermalState.rawValue > active.peakThermalRaw {
                 active.peakThermalRaw = liveThermalState.rawValue
                 state.activeSession = active
-                save()
+                dirty = true
             }
+        }
+        if var dis = state.activeDischarge {
+            if liveThermalState.rawValue > dis.peakThermalRaw {
+                dis.peakThermalRaw = liveThermalState.rawValue
+                dirty = true
+            }
+            if liveLowPowerMode && !dis.lowPowerUsed {
+                dis.lowPowerUsed = true
+                dirty = true
+            }
+            if dirty {
+                state.activeDischarge = dis
+            }
+        }
+        if dirty {
+            save()
+        }
+        if let src = sampleSource {
+            recordBatterySample(source: src)
         }
     }
 
@@ -119,7 +182,12 @@ final class ChargeStore: ObservableObject {
     private func reconcileWithCurrentBatteryState() {
         if isPhysicallyCharging && state.activeSession == nil {
             _ = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
+        } else if !isPhysicallyCharging && state.activeSession == nil && state.activeDischarge == nil {
+            if let lvl = currentValidBatteryLevel() {
+                startDischarge(level: lvl)
+            }
         }
+        recordBatterySample(source: "open")
     }
 
     private func handleNativeBatteryStateChange() {
@@ -176,12 +244,12 @@ final class ChargeStore: ObservableObject {
     // MARK: - URL Scheme 与系统分享文件入口
     func handleIncomingURL(_ url: URL) {
         if url.isFileURL {
-            importAnalyticsFileURL(url)
+            importSharedFileURL(url)
             return
         }
 
         guard url.scheme?.lowercased() == "guochongji" else { return }
-        refreshDeviceSensors()
+        refreshDeviceSensors(sampleSource: "shortcut")
 
         let action = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -197,6 +265,13 @@ final class ChargeStore: ObservableObject {
         if action == "rename" {
             selectedTab = 0
             showToast("✅ 已同步手机名称：\(displayDeviceName)")
+            return
+        }
+
+        if action == "sample" || action == "ping" {
+            recordBatterySample(source: "shortcut", force: true)
+            selectedTab = 1
+            showToast("📍 已记录电量曲线采样点：\(liveBatteryPercent)%")
             return
         }
 
@@ -230,26 +305,47 @@ final class ChargeStore: ObservableObject {
         }
     }
 
-    private func importAnalyticsFileURL(_ url: URL) {
+    private func importSharedFileURL(_ url: URL) {
         let granted = url.startAccessingSecurityScopedResource()
-        defer {
-            if granted { url.stopAccessingSecurityScopedResource() }
-            if url.path.contains("/Documents/Inbox/") {
-                try? FileManager.default.removeItem(at: url)
-            }
-        }
+        let isInbox = url.path.contains("/Documents/Inbox/")
+
+        let rawData: Data?
         do {
-            let data = try Data(contentsOf: url)
+            rawData = try Data(contentsOf: url)
+        } catch {
+            rawData = nil
+        }
+
+        if granted { url.stopAccessingSecurityScopedResource() }
+        if isInbox {
+            try? FileManager.default.removeItem(at: url)
+        }
+
+        guard let data = rawData else {
+            showToast("读取分享文件失败")
+            return
+        }
+
+        if let img = UIImage(data: data) {
+            selectedTab = 1
+            let todayKey = ChargeFormatters.dayKeyFormatter.string(from: Date())
+            Task {
+                await importBatteryScreenshots([img], for: todayKey)
+            }
+            return
+        }
+
+        do {
             let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
             let rep = try AnalyticsParser.parse(text)
             applyHardwareReport(rep)
-            selectedTab = 1
+            selectedTab = 2
             let cyc = rep.cycleCount.map(String.init) ?? "--"
             let h = rep.realHealthPct.map { String(format: "%.1f%%", $0) } ?? "--"
             showToast("✅ 体检成功！循环 \(cyc)次 · 真实健康度 \(h)")
         } catch {
-            selectedTab = 1
-            showToast("解析失败：请选不带 session 的最新 Analytics 日志")
+            selectedTab = 2
+            showToast("解析失败：分析日志请选不带 session 的最新 Analytics 文件")
         }
     }
 
@@ -271,6 +367,8 @@ final class ChargeStore: ObservableObject {
             }
         }
 
+        finishDischargeIfNeeded(endLevel: lvl, endTime: customStart)
+
         let active = ActiveChargeSession(
             id: UUID().uuidString,
             startTime: customStart,
@@ -282,6 +380,7 @@ final class ChargeStore: ObservableObject {
         )
         state.activeSession = active
         now = Date()
+        recordBatterySample(source: source, force: true, levelOverride: lvl, isChargingOverride: true)
         save()
         return (active, false)
     }
@@ -293,12 +392,16 @@ final class ChargeStore: ObservableObject {
         let dur = max(1.0, customEnd.timeIntervalSince(active.startTime))
         state.activeSession = nil
 
+        let endLvl = levelOverride ?? currentValidBatteryLevel()
+
         if state.ignoreShortUnder5s && dur < 5.0 {
+            if let el = endLvl {
+                startDischarge(level: el, startTime: customEnd)
+            }
             save()
             return (nil, true)
         }
 
-        let endLvl = levelOverride ?? currentValidBatteryLevel()
         let session = ChargeSession(
             id: active.id,
             startTime: active.startTime,
@@ -312,6 +415,10 @@ final class ChargeStore: ObservableObject {
             source: active.source
         )
         state.sessions.insert(session, at: 0)
+        if let el = endLvl {
+            startDischarge(level: el, startTime: customEnd)
+        }
+        recordBatterySample(source: "disconnect", force: true, levelOverride: endLvl, isChargingOverride: false)
         save()
         return (session, false)
     }
@@ -646,6 +753,377 @@ final class ChargeStore: ObservableObject {
             eta80Text: eta80,
             eta100Text: eta100
         )
+    }
+
+    // MARK: - 掉电监测、电量采样与每日应用耗电档案
+    var dischargeList: [DischargeSession] {
+        state.dischargeSessions ?? []
+    }
+
+    var sampleList: [BatterySample] {
+        state.batterySamples ?? []
+    }
+
+    var appUsageList: [DailyAppUsageRecord] {
+        state.appUsageRecords ?? []
+    }
+
+    func recordBatterySample(source: String, force: Bool = false, levelOverride: Int? = nil, isChargingOverride: Bool? = nil) {
+        guard let lvl = levelOverride ?? currentValidBatteryLevel() else { return }
+        let chg = isChargingOverride ?? (state.activeSession != nil || isPhysicallyCharging)
+        let current = Date()
+        var samples = state.batterySamples ?? []
+
+        if !force, let last = samples.last {
+            let dt = current.timeIntervalSince(last.timestamp)
+            if dt < 60 && last.level == lvl && last.isCharging == chg {
+                return
+            }
+        }
+
+        samples.append(BatterySample(
+            timestamp: current,
+            level: lvl,
+            isCharging: chg,
+            thermalRaw: liveThermalState.rawValue,
+            lowPowerMode: liveLowPowerMode,
+            source: source
+        ))
+
+        let cutoff = current.addingTimeInterval(-14 * 24 * 3600)
+        samples = samples.filter { $0.timestamp >= cutoff }
+        if samples.count > 1200 {
+            samples = Array(samples.suffix(1200))
+        }
+        state.batterySamples = samples
+        save()
+    }
+
+    func startDischarge(level: Int, startTime: Date = Date()) {
+        state.activeDischarge = ActiveDischargeSession(
+            id: UUID().uuidString,
+            startTime: startTime,
+            startLevel: max(0, min(100, level)),
+            peakThermalRaw: liveThermalState.rawValue,
+            lowPowerUsed: liveLowPowerMode
+        )
+        save()
+    }
+
+    func finishDischargeIfNeeded(endLevel: Int?, endTime: Date = Date()) {
+        guard let active = state.activeDischarge else { return }
+        state.activeDischarge = nil
+        let finalLevel = endLevel ?? currentValidBatteryLevel() ?? active.startLevel
+        let dur = max(0, endTime.timeIntervalSince(active.startTime))
+        let drop = max(0, active.startLevel - finalLevel)
+
+        // 至少离电 2 分钟且有掉电，或待机超过 30 分钟才入库
+        guard dur >= 120 && (drop >= 1 || dur >= 1800) else {
+            save()
+            return
+        }
+
+        let dis = DischargeSession(
+            id: active.id,
+            startTime: active.startTime,
+            endTime: endTime,
+            durationSec: dur,
+            startLevel: active.startLevel,
+            endLevel: finalLevel,
+            peakThermalRaw: active.peakThermalRaw,
+            lowPowerUsed: active.lowPowerUsed
+        )
+        var list = state.dischargeSessions ?? []
+        list.insert(dis, at: 0)
+        if list.count > 200 {
+            list = Array(list.prefix(200))
+        }
+        state.dischargeSessions = list
+        save()
+    }
+
+    func deleteDischargeSession(id: String) {
+        var list = state.dischargeSessions ?? []
+        list.removeAll { $0.id == id }
+        state.dischargeSessions = list
+        save()
+        showToast("已删除掉电记录")
+    }
+
+    func allDischargesIncludingActive() -> [DischargeSession] {
+        var list = state.dischargeSessions ?? []
+        if state.activeSession == nil, let a = state.activeDischarge {
+            let curLvl = currentValidBatteryLevel() ?? liveBatteryPercent
+            let pseudo = DischargeSession(
+                id: a.id,
+                startTime: a.startTime,
+                endTime: now,
+                durationSec: max(0, now.timeIntervalSince(a.startTime)),
+                startLevel: a.startLevel,
+                endLevel: curLvl,
+                peakThermalRaw: a.peakThermalRaw,
+                lowPowerUsed: a.lowPowerUsed
+            )
+            list.insert(pseudo, at: 0)
+        }
+        return list.sorted { $0.startTime > $1.startTime }
+    }
+
+    func liveDrainStatus() -> LiveDrainStatus? {
+        guard state.activeSession == nil, let active = state.activeDischarge else { return nil }
+        let curLvl = currentValidBatteryLevel() ?? liveBatteryPercent
+        let elapsed = max(0, now.timeIntervalSince(active.startTime))
+        let drop = max(0, active.startLevel - curLvl)
+        let cap = effectiveCapacityMah
+        let v = state.batteryProfile.nominalVoltage
+        let mah = Int(round(Double(drop) / 100.0 * Double(cap)))
+        let wh = round((Double(mah) / 1000.0 * v) * 100.0) / 100.0
+
+        var rate: Double? = nil
+        var isHist = false
+        if drop > 0 && elapsed >= 600 {
+            let hrs = elapsed / 3600.0
+            if hrs > 0 {
+                rate = round((Double(drop) / hrs) * 10.0) / 10.0
+            }
+        }
+        if rate == nil, let histRate = weekDrainSummary.avgDrainRatePerHour, histRate > 0.2 {
+            rate = histRate
+            isHist = true
+        }
+
+        var remHrs: Double? = nil
+        var emptyText: String? = nil
+        if let r = rate, r > 0.2, curLvl > 0 {
+            let hrs = Double(curLvl) / r
+            remHrs = round(hrs * 10.0) / 10.0
+            emptyText = ChargeFormatters.hhmmFormatter.string(from: now.addingTimeInterval(hrs * 3600))
+        }
+
+        return LiveDrainStatus(
+            startTime: active.startTime,
+            startLevel: active.startLevel,
+            currentLevel: curLvl,
+            elapsedSec: elapsed,
+            dropPercent: drop,
+            drainedMah: mah,
+            drainedWh: wh,
+            drainRatePerHour: rate,
+            isHistoricalRateEstimate: isHist,
+            estRemainingHours: remHrs,
+            estEmptyTimeText: emptyText
+        )
+    }
+
+    func drainSummarySince(_ since: Date?) -> DrainSummary {
+        let cap = effectiveCapacityMah
+        let v = state.batteryProfile.nominalVoltage
+        let all = allDischargesIncludingActive().filter { d in
+            guard let since else { return true }
+            return d.endTime >= since || d.startTime >= since
+        }
+
+        var sum = DrainSummary()
+        sum.sessionCount = all.count
+        var rateSum = 0.0
+        var rateCnt = 0
+
+        for d in all {
+            sum.totalDropPct += d.dropPercent
+            sum.totalDurationSec += d.durationSec
+            sum.totalDrainedMah += d.drainedMah(effectiveCapacity: cap)
+            sum.totalDrainedWh += d.drainedWh(effectiveCapacity: cap, nominalVoltage: v)
+            if let r = d.drainPctPerHour {
+                rateSum += r
+                rateCnt += 1
+            }
+        }
+        sum.totalDrainedWh = round(sum.totalDrainedWh * 100.0) / 100.0
+        if rateCnt > 0 {
+            let avg = round((rateSum / Double(rateCnt)) * 10.0) / 10.0
+            sum.avgDrainRatePerHour = avg
+            if avg > 0.2 {
+                sum.estFullHours = round((100.0 / avg) * 10.0) / 10.0
+            }
+        }
+        return sum
+    }
+
+    var todayDrainSummary: DrainSummary {
+        drainSummarySince(Calendar.current.startOfDay(for: Date()))
+    }
+
+    var weekDrainSummary: DrainSummary {
+        let since = Calendar.current.date(byAdding: .day, value: -7, to: Date())
+        return drainSummarySince(since)
+    }
+
+    func dailyDrainStats(days: Int) -> [DailyDrainStat] {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+        guard let start = cal.date(byAdding: .day, value: -(days - 1), to: todayStart) else { return [] }
+        let cap = effectiveCapacityMah
+
+        var dict: [String: Int] = [:]
+        for d in allDischargesIncludingActive() where d.endTime >= start {
+            let k = ChargeFormatters.dayKeyFormatter.string(from: d.endTime)
+            dict[k, default: 0] += d.dropPercent
+        }
+
+        let shortFmt = DateFormatter()
+        shortFmt.dateFormat = days <= 7 ? "M/d" : "d"
+
+        var out: [DailyDrainStat] = []
+        for offset in 0..<days {
+            guard let dt = cal.date(byAdding: .day, value: offset, to: start) else { continue }
+            let key = ChargeFormatters.dayKeyFormatter.string(from: dt)
+            let drop = dict[key] ?? 0
+            let mah = Int(round(Double(drop) / 100.0 * Double(cap)))
+            out.append(DailyDrainStat(dateKey: key, shortLabel: shortFmt.string(from: dt), dropPercent: drop, drainedMah: mah))
+        }
+        return out
+    }
+
+    func batterySamplesInLast(hours: Double) -> [BatterySample] {
+        let cutoff = Date().addingTimeInterval(-hours * 3600)
+        var list = (state.batterySamples ?? []).filter { $0.timestamp >= cutoff }
+            .sorted { $0.timestamp < $1.timestamp }
+        if let cur = currentValidBatteryLevel() {
+            let needAppend = list.last.map { Date().timeIntervalSince($0.timestamp) > 30 || $0.level != cur } ?? true
+            if needAppend {
+                list.append(BatterySample(
+                    timestamp: Date(),
+                    level: cur,
+                    isCharging: state.activeSession != nil || isPhysicallyCharging,
+                    thermalRaw: liveThermalState.rawValue,
+                    lowPowerMode: liveLowPowerMode,
+                    source: "live"
+                ))
+            }
+        }
+        return list
+    }
+
+    // MARK: - 每日应用耗电档案（OCR 截图识别 + 手动维护）
+    func appUsageRecord(for dateKey: String) -> DailyAppUsageRecord? {
+        (state.appUsageRecords ?? []).first { $0.dateKey == dateKey }
+    }
+
+    func mergeAppUsageItems(_ newItems: [AppBatteryItem], for dateKey: String, replace: Bool = false) {
+        var records = state.appUsageRecords ?? []
+        var mergedMap: [String: AppBatteryItem] = [:]
+
+        if !replace, let existing = records.first(where: { $0.dateKey == dateKey }) {
+            for item in existing.items {
+                mergedMap[item.appName.lowercased().replacingOccurrences(of: " ", with: "")] = item
+            }
+        }
+
+        for item in newItems {
+            let key = item.appName.lowercased().replacingOccurrences(of: " ", with: "")
+            mergedMap[key] = item
+        }
+
+        let sorted = mergedMap.values.sorted { a, b in
+            if a.percent != b.percent { return a.percent > b.percent }
+            return (a.screenMinutes ?? 0) > (b.screenMinutes ?? 0)
+        }
+
+        let rec = DailyAppUsageRecord(dateKey: dateKey, updatedAt: Date(), items: sorted, note: nil)
+        if let idx = records.firstIndex(where: { $0.dateKey == dateKey }) {
+            records[idx] = rec
+        } else {
+            records.insert(rec, at: 0)
+        }
+        records.sort { $0.dateKey > $1.dateKey }
+        if records.count > 90 {
+            records = Array(records.prefix(90))
+        }
+        state.appUsageRecords = records
+        save()
+    }
+
+    func addOrUpdateAppUsageItem(dateKey: String, appName: String, percent: Int, screenMinutes: Int?, backgroundMinutes: Int?) {
+        let clean = appName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, percent > 0 else { return }
+        let item = AppBatteryItem(
+            appName: clean,
+            percent: min(100, max(1, percent)),
+            screenMinutes: screenMinutes,
+            backgroundMinutes: backgroundMinutes
+        )
+        mergeAppUsageItems([item], for: dateKey, replace: false)
+        showToast("✅ 已记录「\(clean)」\(item.percent)%")
+    }
+
+    func deleteAppUsageItem(dateKey: String, itemId: String) {
+        var records = state.appUsageRecords ?? []
+        guard let idx = records.firstIndex(where: { $0.dateKey == dateKey }) else { return }
+        records[idx].items.removeAll { $0.id == itemId }
+        records[idx].updatedAt = Date()
+        if records[idx].items.isEmpty {
+            records.remove(at: idx)
+        }
+        state.appUsageRecords = records
+        save()
+    }
+
+    func clearAppUsage(for dateKey: String) {
+        var records = state.appUsageRecords ?? []
+        records.removeAll { $0.dateKey == dateKey }
+        state.appUsageRecords = records
+        save()
+        showToast("已清空 \(dateKey) 应用耗电记录")
+    }
+
+    func aggregatedAppUsage(days: Int) -> [AggregatedAppUsage] {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+        let cutoff = cal.date(byAdding: .day, value: -(days - 1), to: todayStart) ?? todayStart
+        let cutoffKey = ChargeFormatters.dayKeyFormatter.string(from: cutoff)
+
+        let matched = (state.appUsageRecords ?? []).filter { $0.dateKey >= cutoffKey }
+        guard !matched.isEmpty else { return [] }
+
+        var bucket: [String: (displayName: String, pctSum: Double, screenSum: Int, bgSum: Int, days: Int)] = [:]
+        for rec in matched {
+            for item in rec.items {
+                let key = item.appName.lowercased().replacingOccurrences(of: " ", with: "")
+                var cur = bucket[key] ?? (item.appName, 0, 0, 0, 0)
+                cur.pctSum += Double(item.percent)
+                cur.screenSum += item.screenMinutes ?? 0
+                cur.bgSum += item.backgroundMinutes ?? 0
+                cur.days += 1
+                bucket[key] = cur
+            }
+        }
+
+        let totalSum = max(1.0, bucket.values.reduce(0.0) { $0 + $1.pctSum })
+        return bucket.values.map { v in
+            AggregatedAppUsage(
+                appName: v.displayName,
+                avgPercent: round((v.pctSum / Double(matched.count)) * 10.0) / 10.0,
+                totalWeightedShare: round((v.pctSum / totalSum * 100.0) * 10.0) / 10.0,
+                totalScreenMinutes: v.screenSum,
+                totalBackgroundMinutes: v.bgSum,
+                daysCount: v.days
+            )
+        }.sorted { $0.totalWeightedShare > $1.totalWeightedShare }
+    }
+
+    func importBatteryScreenshots(_ images: [UIImage], for dateKey: String) async {
+        guard !images.isEmpty else { return }
+        isRunningOCR = true
+        defer { isRunningOCR = false }
+
+        do {
+            let items = try await BatteryScreenshotOCR.parse(images: images)
+            mergeAppUsageItems(items, for: dateKey, replace: false)
+            let top = items.prefix(2).map { "\($0.appName) \($0.percent)%" }.joined(separator: "、")
+            showToast("✅ 已识别 \(items.count) 个应用耗电（\(top)...）")
+        } catch {
+            showToast("识别失败：\(error.localizedDescription)")
+        }
     }
 
     // MARK: - CSV & JSON 导出与恢复

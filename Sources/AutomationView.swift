@@ -120,9 +120,9 @@ struct AutomationView: View {
                     .background(Color(.secondarySystemGroupedBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-                    // 2. 偏好设置
+                    // 3. 偏好设置
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("偏好设置")
+                        Text("偏好设置与进阶")
                             .font(.subheadline.weight(.bold))
 
                         Toggle("忽略 5 秒以内的极短误触充电", isOn: Binding(
@@ -130,6 +130,24 @@ struct AutomationView: View {
                             set: { store.setIgnoreShort($0) }
                         ))
                         .font(.footnote)
+
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("📈 让 24 小时掉电曲线更密（可选）")
+                                .font(.caption.weight(.bold))
+                            Text("平时插拔充电、打开 App 和系统后台刷新都会自动采点；如果你想在特定电量自动补点，可在快捷指令建一条「电池电量降至 50% / 20% → 打开 URL」填入：guochongji://sample")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Button {
+                                UIPasteboard.general.string = "guochongji://sample"
+                                store.showToast("已复制：guochongji://sample")
+                            } label: {
+                                Text("📋 复制电量采点链接 guochongji://sample")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.blue)
+                            }
+                        }
                     }
                     .padding(16)
                     .background(Color(.secondarySystemGroupedBackground))

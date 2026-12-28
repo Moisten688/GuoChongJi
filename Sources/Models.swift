@@ -220,6 +220,130 @@ struct ChargeSession: Codable, Identifiable, Equatable {
     var isOverLong: Bool { durationSec > 3 * 3600 }
 }
 
+struct BatterySample: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var timestamp: Date
+    var level: Int
+    var isCharging: Bool
+    var thermalRaw: Int
+    var lowPowerMode: Bool
+    var source: String
+}
+
+struct ActiveDischargeSession: Codable, Equatable {
+    var id: String
+    var startTime: Date
+    var startLevel: Int
+    var peakThermalRaw: Int
+    var lowPowerUsed: Bool
+}
+
+struct DischargeSession: Codable, Identifiable, Equatable {
+    var id: String
+    var startTime: Date
+    var endTime: Date
+    var durationSec: TimeInterval
+    var startLevel: Int
+    var endLevel: Int
+    var peakThermalRaw: Int?
+    var lowPowerUsed: Bool?
+
+    var dropPercent: Int { max(0, startLevel - endLevel) }
+
+    func drainedMah(effectiveCapacity: Int) -> Int {
+        Int(round(Double(dropPercent) / 100.0 * Double(effectiveCapacity)))
+    }
+
+    func drainedWh(effectiveCapacity: Int, nominalVoltage: Double) -> Double {
+        round((Double(drainedMah(effectiveCapacity: effectiveCapacity)) / 1000.0 * nominalVoltage) * 100.0) / 100.0
+    }
+
+    var drainPctPerHour: Double? {
+        guard dropPercent > 0, durationSec >= 600 else { return nil }
+        let hrs = durationSec / 3600.0
+        guard hrs > 0 else { return nil }
+        return round((Double(dropPercent) / hrs) * 10.0) / 10.0
+    }
+
+    var estFullBatteryHours: Double? {
+        guard let rate = drainPctPerHour, rate > 0.2 else { return nil }
+        return round((100.0 / rate) * 10.0) / 10.0
+    }
+
+    var drainSpeedLabel: String? {
+        guard let r = drainPctPerHour else { return nil }
+        if r <= 4.0 { return "非常省电" }
+        if r <= 8.0 { return "掉电正常" }
+        if r <= 14.0 { return "掉电偏快" }
+        return "耗电较快"
+    }
+
+    var isOvernightIdle: Bool {
+        let cal = Calendar.current
+        let sh = cal.component(.hour, from: startTime)
+        let eh = cal.component(.hour, from: endTime)
+        return durationSec >= 4 * 3600 && (sh >= 22 || sh <= 2) && (eh >= 5 && eh <= 11)
+    }
+}
+
+struct LiveDrainStatus {
+    let startTime: Date
+    let startLevel: Int
+    let currentLevel: Int
+    let elapsedSec: TimeInterval
+    let dropPercent: Int
+    let drainedMah: Int
+    let drainedWh: Double
+    let drainRatePerHour: Double?
+    let isHistoricalRateEstimate: Bool
+    let estRemainingHours: Double?
+    let estEmptyTimeText: String?
+}
+
+struct DrainSummary {
+    var totalDropPct: Int = 0
+    var totalDrainedMah: Int = 0
+    var totalDrainedWh: Double = 0
+    var totalDurationSec: TimeInterval = 0
+    var sessionCount: Int = 0
+    var avgDrainRatePerHour: Double? = nil
+    var estFullHours: Double? = nil
+}
+
+struct DailyDrainStat: Identifiable {
+    var id: String { dateKey }
+    let dateKey: String
+    let shortLabel: String
+    var dropPercent: Int
+    var drainedMah: Int
+}
+
+struct AppBatteryItem: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var appName: String
+    var percent: Int
+    var screenMinutes: Int?
+    var backgroundMinutes: Int?
+}
+
+struct DailyAppUsageRecord: Codable, Identifiable, Equatable {
+    var id: String { dateKey }
+    var dateKey: String
+    var updatedAt: Date
+    var items: [AppBatteryItem]
+    var note: String?
+}
+
+struct AggregatedAppUsage: Identifiable {
+    var id: String { appName }
+    let appName: String
+    let avgPercent: Double
+    let totalWeightedShare: Double
+    let totalScreenMinutes: Int
+    let totalBackgroundMinutes: Int
+    let daysCount: Int
+}
+
 struct PersistedState: Codable {
     var version: Int = 1
     var deviceName: String? = nil
@@ -228,6 +352,10 @@ struct PersistedState: Codable {
     var batteryProfile: BatteryProfile = .makeDefault()
     var activeSession: ActiveChargeSession? = nil
     var sessions: [ChargeSession] = []
+    var activeDischarge: ActiveDischargeSession? = nil
+    var dischargeSessions: [DischargeSession]? = nil
+    var batterySamples: [BatterySample]? = nil
+    var appUsageRecords: [DailyAppUsageRecord]? = nil
 }
 
 struct ChargeSummary {

@@ -15,23 +15,29 @@ struct GuoChongJiApp: App {
                         }
                         .tag(0)
 
+                    DrainAndAppsView(store: store)
+                        .tabItem {
+                            Label("掉电应用", systemImage: "chart.xyaxis.line")
+                        }
+                        .tag(1)
+
                     BatteryHealthView(store: store)
                         .tabItem {
                             Label("电池体检", systemImage: "battery.100.bolt")
                         }
-                        .tag(1)
+                        .tag(2)
 
                     StatsView(store: store)
                         .tabItem {
                             Label("统计日历", systemImage: "chart.bar.fill")
                         }
-                        .tag(2)
+                        .tag(3)
 
                     AutomationView(store: store)
                         .tabItem {
                             Label("自动弹出", systemImage: "gearshape.fill")
                         }
-                        .tag(3)
+                        .tag(4)
                 }
                 .tint(Color(red: 0.086, green: 0.639, blue: 0.290))
 
@@ -56,7 +62,9 @@ struct GuoChongJiApp: App {
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
-                    store.refreshDeviceSensors()
+                    store.refreshDeviceSensors(sampleSource: "open")
+                } else if newPhase == .background {
+                    store.scheduleNextBackgroundRefresh()
                 }
             }
         }
