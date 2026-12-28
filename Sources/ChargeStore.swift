@@ -270,8 +270,31 @@ final class ChargeStore: ObservableObject {
 
     func activeBackdropImages() -> [UIImage] {
         let t = theme
-        let dict = t.mangaFilterEnabled ? wallpaperMonochromes : wallpaperOriginals
-        return t.photoFilenames.compactMap { dict[$0] }
+        // 如果用户自己额外导入了相册图，优先展示用户自定义图库
+        let userDict = t.mangaFilterEnabled ? wallpaperMonochromes : wallpaperOriginals
+        let userImgs = t.photoFilenames.compactMap { userDict[$0] }
+        if !userImgs.isEmpty {
+            return userImgs
+        }
+        // 默认零配置直接使用 App 内置的 4 张高精度纯黑白日漫插画（无需手动导入！）
+        switch t.preset {
+        case .evaManga:
+            return ["EvaMangaA1", "EvaMangaR1", "EvaMangaA2", "EvaMangaR2"].compactMap { UIImage(named: $0) }
+        case .evaAsuka:
+            return ["EvaMangaA1", "EvaMangaA2"].compactMap { UIImage(named: $0) }
+        case .evaRei:
+            return ["EvaMangaR1", "EvaMangaR2"].compactMap { UIImage(named: $0) }
+        case .classic:
+            return []
+        }
+    }
+
+    func advanceWallpaperRotation() {
+        let count = activeBackdropImages().count
+        guard count > 1 else { return }
+        updateTheme { t in
+            t.activeSingleIndex = (t.activeSingleIndex + 1) % count
+        }
     }
 
     func addThemeWallpapers(_ images: [UIImage]) {
@@ -323,15 +346,7 @@ final class ChargeStore: ObservableObject {
             t.photoFilenames.removeAll()
             t.activeSingleIndex = 0
         }
-        showToast("已恢复内置 EVA 黑白漫画机甲底纹")
-    }
-
-    func advanceWallpaperRotation() {
-        let count = theme.photoFilenames.count
-        guard count > 1 else { return }
-        updateTheme { t in
-            t.activeSingleIndex = (t.activeSingleIndex + 1) % count
-        }
+        showToast("已恢复内置 4 张黑白日漫插画背景")
     }
 
     private func cancelPendingDisconnect() {

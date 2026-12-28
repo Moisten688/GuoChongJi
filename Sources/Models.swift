@@ -414,7 +414,7 @@ struct ThemeSettings: Codable, Equatable {
     var mangaFilterEnabled: Bool = true
     var showHalftoneAndLines: Bool = true
     var layout: MangaBackdropLayout = .collage
-    var backdropOpacity: Double = 0.56
+    var backdropOpacity: Double = 0.72
     var photoFilenames: [String] = []
     var activeSingleIndex: Int = 0
 }

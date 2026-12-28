@@ -44,9 +44,9 @@ struct ThemePickerSheet: View {
                                 Text("实时主题效果预览")
                                     .font(.headline.weight(.bold))
                                     .foregroundStyle(.white)
-                                Text(imgs.isEmpty
-                                     ? "当前为内置黑白漫画机甲底纹，点下方导入明日香/绫波丽图即可拼成漫画墙！"
-                                     : "已加载 \(imgs.count) 张自定义漫画背景（\(t.layout.label)）")
+                                Text(t.photoFilenames.isEmpty
+                                     ? "已内置 4 张黑白日漫插画（\(t.layout.label)），开箱即用！"
+                                     : "已使用 \(imgs.count) 张自选壁纸（\(t.layout.label)）")
                                     .font(.caption2)
                                     .foregroundStyle(.white.opacity(0.82))
                             }
@@ -79,17 +79,39 @@ struct ThemePickerSheet: View {
                     // 3. 明日香 / 绫波丽 多图漫画壁纸墙
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text("🖼️ 明日香 / 绫波丽 黑白漫画背景图库")
+                            Text("🖼️ 内置黑白漫画画廊（也可追加相册图）")
                                 .font(.subheadline.weight(.bold))
                             Spacer()
-                            Text("\(t.photoFilenames.count) / 8 张")
+                            Text(t.photoFilenames.isEmpty ? "内置 4 张" : "自选 \(t.photoFilenames.count) 张")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
 
-                        Text("从你手机相册挑选 1～6 张喜欢的明日香、绫波丽图片（彩图也可以！开启下方「一键黑白漫画滤镜」后会自动变成高对比日漫黑白网点风，选 2～4 张还能拼成多格漫画背景）。")
+                        Text("已内置 4 张高对比纯黑白日漫插画（初号机模式显示全部 4 格拼贴，明日香 02 / 绫波丽 00 模式自动切换专属双格！）。如需换自己的图，点下方即可追加。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+
+                        // 当未自定义相册图时，直接预览展示内置的 4 张黑白日漫插画！
+                        if t.photoFilenames.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    ForEach(["EvaMangaA1", "EvaMangaR1", "EvaMangaA2", "EvaMangaR2"], id: \.self) { asset in
+                                        if let uiImg = UIImage(named: asset) {
+                                            Image(uiImage: uiImg)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: 78, height: 104)
+                                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                        .stroke(Color.primary.opacity(0.30), lineWidth: 1.5)
+                                                )
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
 
                         HStack(spacing: 8) {
                             PhotosPicker(
@@ -179,9 +201,9 @@ struct ThemePickerSheet: View {
                         ))
                         .font(.footnote)
 
-                        if t.photoFilenames.count >= 2 {
+                        if imgs.count >= 2 {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("多张图片排布方式")
+                                Text("多张漫画排布方式")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                 Picker("排布", selection: Binding(

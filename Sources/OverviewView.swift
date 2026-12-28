@@ -19,7 +19,7 @@ struct OverviewView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .background(MangaPagePaperBackground(enabled: store.theme.preset.isEvaStyle))
+            .background(MangaPagePaperBackground(enabled: store.theme.preset.isEvaStyle, preset: store.theme.preset))
             .navigationTitle("⚡ \(store.displayDeviceName)")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {

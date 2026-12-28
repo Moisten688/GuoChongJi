@@ -46,12 +46,12 @@ struct EvaMangaBackdropView: View {
                     mangaTextureOverlay(size: geo.size)
                 }
 
-                // 智能暗角遮罩：保证 3D 电池与前景文字清晰锐利
+                // 智能暗角遮罩：既清晰展现黑白漫画角色细节，又保证 3D 电池与文字高对比可读
                 LinearGradient(
                     colors: [
-                        Color.black.opacity(isFullScreen ? 0.42 : 0.48),
-                        Color.black.opacity(images.isEmpty ? 0.18 : (isFullScreen ? 0.32 : 0.46)),
-                        Color.black.opacity(isFullScreen ? 0.58 : 0.62)
+                        Color.black.opacity(isFullScreen ? 0.34 : 0.42),
+                        Color.black.opacity(images.isEmpty ? 0.18 : (isFullScreen ? 0.22 : 0.36)),
+                        Color.black.opacity(isFullScreen ? 0.50 : 0.54)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -349,14 +349,29 @@ private struct DiagonalPanelShape: Shape {
     }
 }
 
-/// 页面底层的浅色/暗色漫画网点纸背景（用于 EVA 模式下给整个首页增加日漫分格纸质感）
+/// 页面底层的 EVA 黑白漫画背景纸（带柔和漫画角色暗纹 + 半调网点纸质感）
 struct MangaPagePaperBackground: View {
     let enabled: Bool
+    var preset: AppThemePreset = .evaManga
 
     var body: some View {
         if enabled {
+            let bgAssetName: String = {
+                switch preset {
+                case .evaAsuka: return "EvaMangaA1"
+                case .evaRei:   return "EvaMangaR1"
+                default:        return "EvaMangaR2"
+                }
+            }()
             ZStack {
                 Color(.systemGroupedBackground)
+                if let ui = UIImage(named: bgAssetName) {
+                    Image(uiImage: ui)
+                        .resizable()
+                        .scaledToFill()
+                        .opacity(0.11)
+                        .clipped()
+                }
                 Canvas { ctx, size in
                     let step: CGFloat = 18
                     var dots = Path()
