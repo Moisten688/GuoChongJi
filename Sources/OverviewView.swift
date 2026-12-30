@@ -6,6 +6,8 @@ struct OverviewView: View {
     @ObservedObject var store: ChargeStore
     @State private var showRenameAlert = false
     @State private var renameDraft = ""
+    @State private var showCalibrateStartAlert = false
+    @State private var startLevelDraft = ""
 
     var body: some View {
         let active = store.state.activeSession
@@ -80,6 +82,20 @@ struct OverviewView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("在快捷指令里加上「设备名称」参数后，以后每次你在手机设置里改名，插线时会自动同步更新。")
+        }
+        .alert("校准本次起始电量 (%)", isPresented: $showCalibrateStartAlert) {
+            TextField("输入 0–100 整数（如 63）", text: $startLevelDraft)
+                .keyboardType(.numberPad)
+            Button("保存") {
+                if let val = Int(startLevelDraft.trimmingCharacters(in: .whitespacesAndNewlines)), (0...100).contains(val) {
+                    store.calibrateActiveStartLevel(val)
+                } else {
+                    store.showToast("请输入 0 到 100 之间的整数电量")
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("苹果 iOS 限制 App 直接读取的电量按 5% 取整。在设置页按说明为快捷指令加上「电池电量」参数即可自动精准到 1%，也可在此手动修正。")
         }
     }
 
@@ -234,7 +250,30 @@ struct OverviewView: View {
 
         return VStack(spacing: 9) {
             HStack(spacing: 10) {
-                metricCell(label: "起始电量", value: startVal)
+                Button {
+                    startLevelDraft = active?.startLevel.map(String.init) ?? "\(store.liveBatteryPercent)"
+                    showCalibrateStartAlert = true
+                } label: {
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        HStack(spacing: 3) {
+                            Text("起始电量")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color(red: 0.49, green: 0.51, blue: 0.56))
+                            Image(systemName: "pencil")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(Color(red: 0.55, green: 0.58, blue: 0.64))
+                        }
+                        Text(startVal)
+                            .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(Color(red: 0.09, green: 0.10, blue: 0.12))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+
                 metricCell(label: "已充入", value: addedVal)
             }
             HStack(spacing: 10) {

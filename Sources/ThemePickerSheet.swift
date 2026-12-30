@@ -58,13 +58,16 @@ struct ThemePickerSheet: View {
 
             HStack(spacing: 14) {
                 LiquidBattery3DView(
-                    level: max(64, store.liveBatteryPercent),
+                    level: max(68, store.liveBatteryPercent),
                     isCharging: true,
                     showCenterLabel: true,
                     interactiveTilt: false,
                     liquidStyle: store.resolvedLiquidStyle,
                     decimalLevelProvider: { date in
-                        store.smoothChargingPercent(at: date)
+                        if store.state.activeSession != nil {
+                            return store.smoothChargingPercent(at: date)
+                        }
+                        return Double(max(68, store.liveBatteryPercent)) + 0.42
                     }
                 )
                 .frame(width: 82, height: 136)

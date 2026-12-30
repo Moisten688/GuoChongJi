@@ -51,6 +51,7 @@ struct GuoChongJiApp: App {
                     .zIndex(99)
                 }
             }
+            .preferredColorScheme(.light)
             .onOpenURL { url in
                 store.handleIncomingURL(url)
             }

@@ -37,6 +37,9 @@ final class ChargeStore: ObservableObject {
     private var chargingStepStartDate: Date = Date()
     private var observedSecPerPercent: Double? = nil
     private var cachedAvgSpeedPctPerMin: Double = 1.15
+    private var lastRawDevicePercent: Int? = nil
+    private var exactLevelOverride: Int? = nil
+    private var exactLevelOverrideAt: Date? = nil
 
     private var storageURL: URL {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -146,30 +149,66 @@ final class ChargeStore: ObservableObject {
                 self.tickCounter += 1
                 if self.state.activeSession != nil {
                     self.now = dt
+                    if self.tickCounter % 30 == 0, var active = self.state.activeSession {
+                        active.lastHeartbeatAt = dt
+                        active.lastKnownLevel = self.currentValidBatteryLevel() ?? self.liveBatteryPercent
+                        self.state.activeSession = active
+                        self.save()
+                    }
                 } else if self.state.activeDischarge != nil && self.tickCounter % 10 == 0 {
                     self.now = dt
                 }
             }
     }
 
+    private func rawDeviceBatteryLevel() -> Int? {
+        let raw = UIDevice.current.batteryLevel
+        guard raw >= 0 else { return nil }
+        return max(0, min(100, Int(round(raw * 100))))
+    }
+
+    private func applyExactLevelHint(_ exactLevel: Int) {
+        let clamped = max(0, min(100, exactLevel))
+        exactLevelOverride = clamped
+        exactLevelOverrideAt = Date()
+        lastRawDevicePercent = rawDeviceBatteryLevel()
+        liveBatteryPercent = clamped
+        chargingStepBaseLevel = clamped
+        chargingStepStartDate = Date()
+    }
+
     func refreshDeviceSensors(sampleSource: String? = nil) {
-        let rawLevel = UIDevice.current.batteryLevel
-        if rawLevel >= 0 {
-            let newPercent = max(0, min(100, Int(round(rawLevel * 100))))
-            if state.activeSession != nil && newPercent != chargingStepBaseLevel {
-                let nowDate = Date()
-                if newPercent > chargingStepBaseLevel {
+        let nowDate = Date()
+        if let rawPercent = rawDeviceBatteryLevel() {
+            let effectivePercent: Int
+            if let exact = exactLevelOverride,
+               let exactAt = exactLevelOverrideAt,
+               nowDate.timeIntervalSince(exactAt) < 900,
+               (lastRawDevicePercent == nil || rawPercent == lastRawDevicePercent) {
+                if lastRawDevicePercent == nil {
+                    lastRawDevicePercent = rawPercent
+                }
+                effectivePercent = exact
+            } else {
+                exactLevelOverride = nil
+                exactLevelOverrideAt = nil
+                lastRawDevicePercent = rawPercent
+                effectivePercent = rawPercent
+            }
+
+            if state.activeSession != nil && effectivePercent != chargingStepBaseLevel {
+                if effectivePercent > chargingStepBaseLevel {
                     let dt = nowDate.timeIntervalSince(chargingStepStartDate)
-                    let diff = newPercent - chargingStepBaseLevel
+                    let diff = effectivePercent - chargingStepBaseLevel
                     if dt >= 8 && dt <= 900 && diff > 0 {
                         let measured = dt / Double(diff)
                         observedSecPerPercent = observedSecPerPercent.map { $0 * 0.35 + measured * 0.65 } ?? measured
                     }
                 }
-                chargingStepBaseLevel = newPercent
+                chargingStepBaseLevel = effectivePercent
                 chargingStepStartDate = nowDate
             }
-            liveBatteryPercent = newPercent
+            liveBatteryPercent = effectivePercent
         }
         liveBatteryState = UIDevice.current.batteryState
         liveThermalState = ProcessInfo.processInfo.thermalState
@@ -178,23 +217,37 @@ final class ChargeStore: ObservableObject {
 
         var dirty = false
         if var active = state.activeSession {
+            if active.startLevel == nil, let validLvl = currentValidBatteryLevel() {
+                active.startLevel = validLvl
+                dirty = true
+            }
             if liveThermalState.rawValue > active.peakThermalRaw {
                 active.peakThermalRaw = liveThermalState.rawValue
-                state.activeSession = active
                 dirty = true
             }
-        }
-        if var dis = state.activeDischarge {
-            if liveThermalState.rawValue > dis.peakThermalRaw {
-                dis.peakThermalRaw = liveThermalState.rawValue
-                dirty = true
-            }
-            if liveLowPowerMode && !dis.lowPowerUsed {
-                dis.lowPowerUsed = true
+            let validNow = currentValidBatteryLevel() ?? liveBatteryPercent
+            if active.lastKnownLevel != validNow || active.lastHeartbeatAt == nil {
+                active.lastKnownLevel = validNow
+                active.lastHeartbeatAt = nowDate
                 dirty = true
             }
             if dirty {
+                state.activeSession = active
+            }
+        }
+        if var dis = state.activeDischarge {
+            var disDirty = false
+            if liveThermalState.rawValue > dis.peakThermalRaw {
+                dis.peakThermalRaw = liveThermalState.rawValue
+                disDirty = true
+            }
+            if liveLowPowerMode && !dis.lowPowerUsed {
+                dis.lowPowerUsed = true
+                disDirty = true
+            }
+            if disDirty {
                 state.activeDischarge = dis
+                dirty = true
             }
         }
         if dirty {
@@ -452,10 +505,23 @@ final class ChargeStore: ObservableObject {
             cancelPendingDisconnect()
             if state.activeSession == nil {
                 _ = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
+            } else if let active = state.activeSession,
+                      let cur = currentValidBatteryLevel(),
+                      let st = active.startLevel,
+                      cur < st - 5 {
+                // 上次充电记录已过期（后台期间已拔线并明显掉电，现重新插电），自动结算旧段并开启新段
+                _ = startCharge(levelOverride: cur, source: "native")
             }
         } else if liveBatteryState == .unplugged {
             if let active = state.activeSession, active.source != "manual" {
-                scheduleDisconnectConfirmation(delaySec: isAntiFlickerEnabled ? 4.0 : 0.5, levelOverride: currentValidBatteryLevel())
+                let hb = active.lastHeartbeatAt ?? active.startTime
+                if Date().timeIntervalSince(hb) > 20 {
+                    // 后台期间已经拔线，直接用最后一次有效心跳结算，防止残留脏起始电量
+                    let inferredEnd = min(Date(), max(active.startTime.addingTimeInterval(5), hb))
+                    _ = stopCharge(levelOverride: active.lastKnownLevel ?? currentValidBatteryLevel(), customEnd: inferredEnd, isManualStop: false)
+                } else {
+                    scheduleDisconnectConfirmation(delaySec: isAntiFlickerEnabled ? 4.0 : 0.5, levelOverride: currentValidBatteryLevel())
+                }
             } else if state.activeSession == nil && state.activeDischarge == nil, let lvl = currentValidBatteryLevel() {
                 startDischarge(level: lvl)
             }
@@ -463,6 +529,12 @@ final class ChargeStore: ObservableObject {
     }
 
     func handleAppEnteredBackground() {
+        if var active = state.activeSession {
+            active.lastHeartbeatAt = Date()
+            active.lastKnownLevel = currentValidBatteryLevel() ?? liveBatteryPercent
+            state.activeSession = active
+            save()
+        }
         if pendingDisconnectAt != nil {
             finalizePendingDisconnectIfStillUnplugged(forceOnBackground: true)
         }
@@ -470,10 +542,22 @@ final class ChargeStore: ObservableObject {
     }
 
     private func reconcileWithCurrentBatteryState() {
-        if isPhysicallyCharging && state.activeSession == nil {
-            _ = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
-        } else if liveBatteryState == .unplugged && state.activeSession == nil && state.activeDischarge == nil {
-            if let lvl = currentValidBatteryLevel() {
+        if isPhysicallyCharging {
+            if state.activeSession == nil {
+                _ = startCharge(levelOverride: currentValidBatteryLevel(), source: "native")
+            } else if let active = state.activeSession,
+                      let cur = currentValidBatteryLevel(),
+                      let st = active.startLevel,
+                      cur < st - 5 {
+                _ = startCharge(levelOverride: cur, source: "native")
+            }
+        } else if liveBatteryState == .unplugged {
+            if let active = state.activeSession, active.source != "manual" {
+                let hb = active.lastHeartbeatAt ?? active.startTime
+                let inferredEnd = min(Date(), max(active.startTime.addingTimeInterval(5), hb))
+                _ = stopCharge(levelOverride: active.lastKnownLevel ?? currentValidBatteryLevel(), customEnd: inferredEnd, isManualStop: false)
+            }
+            if state.activeSession == nil && state.activeDischarge == nil, let lvl = currentValidBatteryLevel() {
                 startDischarge(level: lvl)
             }
         }
@@ -539,9 +623,28 @@ final class ChargeStore: ObservableObject {
     }
 
     func currentValidBatteryLevel() -> Int? {
-        let raw = UIDevice.current.batteryLevel
-        guard raw >= 0 else { return nil }
-        return max(0, min(100, Int(round(raw * 100))))
+        let raw = rawDeviceBatteryLevel()
+        if let exact = exactLevelOverride,
+           let exactAt = exactLevelOverrideAt,
+           Date().timeIntervalSince(exactAt) < 900,
+           (raw == nil || lastRawDevicePercent == nil || raw == lastRawDevicePercent) {
+            return exact
+        }
+        return raw
+    }
+
+    func calibrateActiveStartLevel(_ newLevel: Int) {
+        let clamped = max(0, min(100, newLevel))
+        guard var active = state.activeSession else { return }
+        active.startLevel = clamped
+        state.activeSession = active
+        if Date().timeIntervalSince(active.startTime) < 240 {
+            applyExactLevelHint(clamped)
+            active.lastKnownLevel = clamped
+            state.activeSession = active
+        }
+        save()
+        showToast("✅ 已将本次起始电量校准为 \(clamped)%")
     }
 
     var displayDeviceName: String {
@@ -608,17 +711,31 @@ final class ChargeStore: ObservableObject {
         }
 
         let levelParam = comps?.queryItems?.first(where: { $0.name == "level" })?.value
-        let parsedParamLevel = levelParam.flatMap { Int($0.filter(\.isNumber)) }
-        let effectiveLevel = currentValidBatteryLevel() ?? parsedParamLevel
+        let parsedParamLevel: Int? = levelParam
+            .flatMap { Int($0.filter(\.isNumber)) }
+            .flatMap { (0...100).contains($0) ? $0 : nil }
+        let isTestSource = comps?.queryItems?.first(where: { $0.name == "test" })?.value == "1"
+        if let exact = parsedParamLevel, !isTestSource {
+            applyExactLevelHint(exact)
+        }
+        // 关键修复：快捷指令传入的电池电量是精准到 1% 的真值，必须优先于 iOS App 5% 取整的 UIDevice 接口！
+        let effectiveLevel = parsedParamLevel ?? currentValidBatteryLevel()
 
         if action == "connect" || action == "start" {
             cancelPendingDisconnect()
             let modeParam = comps?.queryItems?.first(where: { $0.name == "mode" })?.value
             let mode = modeParam.flatMap { ChargeMode(rawValue: $0) }
-            let (_, resumedOrAlready) = startCharge(levelOverride: effectiveLevel, source: "shortcut", mode: mode)
+            let src = isTestSource ? "test" : "shortcut"
+            let (_, resumedOrAlready) = startCharge(
+                levelOverride: effectiveLevel,
+                source: src,
+                mode: mode,
+                isExactLevel: parsedParamLevel != nil
+            )
             selectedTab = 0
             if resumedOrAlready {
-                showToast("已自动续接本次充电，持续计时中")
+                let lvlText = state.activeSession?.startLevel.map { "（起始 \($0)%）" } ?? ""
+                showToast("已自动续接本次充电\(lvlText)，持续计时中")
             } else {
                 let lvlText = effectiveLevel.map { "（起始 \($0)%）" } ?? ""
                 showToast("已开始充电\(lvlText)，实时计时中")
@@ -685,28 +802,65 @@ final class ChargeStore: ObservableObject {
 
     // MARK: - 充电会话管理
     @discardableResult
-    func startCharge(levelOverride: Int? = nil, source: String = "manual", mode: ChargeMode? = nil, customStart: Date = Date()) -> (ActiveChargeSession, Bool) {
+    func startCharge(levelOverride: Int? = nil, source: String = "manual", mode: ChargeMode? = nil, customStart: Date = Date(), isExactLevel: Bool = false) -> (ActiveChargeSession, Bool) {
         cancelPendingDisconnect()
         refreshDeviceSensors()
         let lvl = levelOverride ?? currentValidBatteryLevel()
 
-        if let existing = state.activeSession {
+        if var existing = state.activeSession {
             let elapsed = customStart.timeIntervalSince(existing.startTime)
-            if elapsed < 15 {
+            let hbGap = customStart.timeIntervalSince(existing.lastHeartbeatAt ?? existing.startTime)
+            let levelDropped = (lvl != nil && existing.startLevel != nil && lvl! < existing.startLevel! - 5)
+
+            // 1. 刚启动 60 秒内的重复触发（常见于 scenePhase.active 先于 onOpenURL 触发）：合并为同一次，并用更精准的快捷指令 1% 电量覆盖起始电量！
+            if elapsed <= 60 && hbGap <= 60 && (!levelDropped || isExactLevel) {
+                var updated = false
+                if let l = lvl, (isExactLevel || existing.startLevel == nil) {
+                    existing.startLevel = l
+                    existing.lastKnownLevel = l
+                    chargingStepBaseLevel = l
+                    chargingStepStartDate = Date()
+                    updated = true
+                }
+                if let m = mode, existing.chargeMode != m {
+                    existing.chargeMode = m
+                    updated = true
+                }
+                if source == "shortcut" && existing.source == "native" {
+                    existing.source = "shortcut"
+                    updated = true
+                }
+                if updated {
+                    existing.lastHeartbeatAt = customStart
+                    state.activeSession = existing
+                    save()
+                }
                 return (existing, true)
             }
-            if elapsed > 12 * 3600 {
-                _ = stopCharge(levelOverride: nil, customEnd: existing.startTime.addingTimeInterval(2 * 3600), isManualStop: false)
+
+            // 2. 过期/跨次残留会话判定：超时 12 小时、当前电量低于记录起始电量、或快捷指令新插线且距上次心跳已超过防抖窗口
+            let isStaleReconnect = (source == "shortcut" && hbGap > (isAntiFlickerEnabled ? Self.autoResumeGapSec : 15))
+            if elapsed > 12 * 3600 || levelDropped || isStaleReconnect {
+                let fallbackEnd = existing.lastHeartbeatAt ?? existing.startTime.addingTimeInterval(min(max(60, elapsed), 2 * 3600))
+                let safeEnd = min(customStart, max(existing.startTime.addingTimeInterval(5), fallbackEnd))
+                _ = stopCharge(levelOverride: existing.lastKnownLevel, customEnd: safeEnd, isManualStop: false)
             } else {
                 return (existing, true)
             }
         }
 
-        // 关键修复：90 秒内充电器断连重连自动续接同一条充电记录（解决快充头重握手导致反复几十秒断充）
-        if isAntiFlickerEnabled && source != "manual", let last = state.sessions.first {
+        // 关键修复：90 秒内充电器断连重连自动续接同一条充电记录（但严禁续接模拟测试记录或电量已大幅变化的记录）
+        if isAntiFlickerEnabled && source != "manual" && source != "test", let last = state.sessions.first {
             let gap = customStart.timeIntervalSince(last.endTime)
             let wasRecentManualStop = lastManualStopAt.map { abs($0.timeIntervalSince(last.endTime)) < 5 } ?? false
-            if gap >= -5 && gap <= Self.autoResumeGapSec && !wasRecentManualStop {
+            let notTestSession = last.source != "test"
+            let levelCompatible: Bool = {
+                guard let cur = lvl else { return true }
+                if let st = last.startLevel, cur < st - 5 { return false }
+                if let en = last.endLevel, abs(cur - en) > 6 { return false }
+                return true
+            }()
+            if gap >= -5 && gap <= Self.autoResumeGapSec && !wasRecentManualStop && notTestSession && levelCompatible {
                 state.sessions.removeFirst()
                 state.activeDischarge = nil
                 let resumed = ActiveChargeSession(
@@ -716,7 +870,9 @@ final class ChargeStore: ObservableObject {
                     peakThermalRaw: max(last.peakThermalRaw ?? 0, liveThermalState.rawValue),
                     chargeMode: mode ?? last.chargeMode,
                     lowPowerMode: last.lowPowerMode ?? liveLowPowerMode,
-                    source: last.source
+                    source: last.source,
+                    lastHeartbeatAt: customStart,
+                    lastKnownLevel: lvl ?? liveBatteryPercent
                 )
                 state.activeSession = resumed
                 now = Date()
@@ -737,7 +893,9 @@ final class ChargeStore: ObservableObject {
             peakThermalRaw: liveThermalState.rawValue,
             chargeMode: mode ?? state.defaultChargeMode,
             lowPowerMode: liveLowPowerMode,
-            source: source
+            source: source,
+            lastHeartbeatAt: customStart,
+            lastKnownLevel: lvl ?? liveBatteryPercent
         )
         state.activeSession = active
         now = Date()
@@ -822,6 +980,7 @@ final class ChargeStore: ObservableObject {
 
         if mergedCount > 0 {
             state.sessions = merged.sorted { $0.startTime > $1.startTime }
+            cachedAvgSpeedPctPerMin = insights().avgSpeedPctPerMin
             save()
             showToast("✅ 已将 \(mergedCount) 条短断连碎片合并为连续充电记录")
         } else {
@@ -841,6 +1000,7 @@ final class ChargeStore: ObservableObject {
 
     func deleteSession(id: String) {
         state.sessions.removeAll { $0.id == id }
+        cachedAvgSpeedPctPerMin = insights().avgSpeedPctPerMin
         save()
         showToast("已删除充电记录")
     }
@@ -848,6 +1008,7 @@ final class ChargeStore: ObservableObject {
     func clearAllSessions() {
         state.activeSession = nil
         state.sessions.removeAll()
+        cachedAvgSpeedPctPerMin = 1.15
         save()
         showToast("已清空全部历史记录")
     }
@@ -874,12 +1035,23 @@ final class ChargeStore: ObservableObject {
     }
 
     func updateProfile(modelId: String, designMah: Int, healthPct: Double, voltage: Double, cycles: Int?) {
+        let modelChanged = (state.batteryProfile.modelId != modelId)
         state.batteryProfile.modelId = modelId
         state.batteryProfile.designCapacityMah = max(500, designMah)
         state.batteryProfile.healthPercent = max(40, min(110, healthPct))
         state.batteryProfile.nominalVoltage = max(3.0, min(5.0, voltage))
         state.batteryProfile.cycleCount = cycles
         state.batteryProfile.currentCapacityMah = Int(round(Double(state.batteryProfile.designCapacityMah) * (state.batteryProfile.healthPercent / 100.0)))
+        // 关键修复：手动保存电池规格时同步更新/清除旧报告覆盖项，避免点击过「示例数据体验」后手动校准不生效
+        if modelChanged {
+            state.batteryProfile.hardwareReport = nil
+        } else if var rep = state.batteryProfile.hardwareReport {
+            rep.designCapacity = state.batteryProfile.designCapacityMah
+            rep.nominalCapacity = state.batteryProfile.currentCapacityMah
+            rep.realHealthPct = state.batteryProfile.healthPercent
+            if let c = cycles { rep.cycleCount = c }
+            state.batteryProfile.hardwareReport = rep
+        }
         save()
         showToast("✅ 已保存 iPhone 电池规格")
     }
@@ -1128,7 +1300,8 @@ final class ChargeStore: ObservableObject {
         let elapsed = max(0, now.timeIntervalSince(active.startTime))
         let cap = effectiveCapacityMah
         let v = state.batteryProfile.nominalVoltage
-        let speed = insights().avgSpeedPctPerMin
+        // 性能优化：O(1) 直接复用缓存均速，避免每秒重算全量历史 insights()
+        let speed = max(0.35, cachedAvgSpeedPctPerMin)
 
         let currentPct = currentValidBatteryLevel() ?? active.startLevel
         let gainedPct: Int? = {
@@ -1691,6 +1864,9 @@ final class ChargeStore: ObservableObject {
     func importJSONBackup(from data: Data) throws -> Int {
         let decoded = try JSONDecoder().decode(PersistedState.self, from: data)
         state = decoded
+        cachedAvgSpeedPctPerMin = insights().avgSpeedPctPerMin
+        refreshDeviceSensors()
+        reconcileWithCurrentBatteryState()
         save()
         return decoded.sessions.count
     }

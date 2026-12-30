@@ -10,11 +10,13 @@ struct StatsView: View {
     @State private var selectedDayKey: String = ChargeFormatters.dayKeyFormatter.string(from: Date())
 
     private var sinceDate: Date? {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
         if rangeDays == 1 {
-            return Calendar.current.startOfDay(for: Date())
+            return todayStart
         }
         guard rangeDays > 0 else { return nil }
-        return Calendar.current.date(byAdding: .day, value: -rangeDays, to: Date())
+        return cal.date(byAdding: .day, value: -(rangeDays - 1), to: todayStart)
     }
 
     var body: some View {
@@ -155,9 +157,10 @@ struct StatsView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 18)
                         } else {
-                            ForEach(filtered.prefix(60)) { s in
+                            let visibleHistory = Array(filtered.prefix(60))
+                            ForEach(visibleHistory) { s in
                                 SessionRowView(session: s, store: store)
-                                if s.id != filtered.prefix(60).last?.id { Divider() }
+                                if s.id != visibleHistory.last?.id { Divider() }
                             }
                         }
                     }

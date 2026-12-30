@@ -152,6 +152,8 @@ struct ActiveChargeSession: Codable, Equatable {
     var chargeMode: ChargeMode
     var lowPowerMode: Bool
     var source: String
+    var lastHeartbeatAt: Date? = nil
+    var lastKnownLevel: Int? = nil
 }
 
 struct ChargeSession: Codable, Identifiable, Equatable {

@@ -50,7 +50,7 @@ struct DrainAnalysisView: View {
                         .clipShape(Capsule())
 
                     Button {
-                        store.refreshDeviceSensors(sampleSource: "manual")
+                        store.refreshDeviceSensors()
                         store.recordBatterySample(source: "manual", force: true)
                         store.showToast("已打点记录当前电量：\(store.liveBatteryPercent)%")
                     } label: {
@@ -126,7 +126,7 @@ struct DrainAnalysisView: View {
                         sub: live.currentLevel > 20 ? live.eta20TimeText : nil
                     )
                     drainPill(
-                        title: "满电估算",
+                        title: "预计耗尽",
                         value: live.estRemainingHours.map { String(format: "%.1fh", $0) } ?? "--",
                         sub: live.estEmptyTimeText
                     )
